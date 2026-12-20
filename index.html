@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09090b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FrameNote">
+  <title>FrameNote — Per-Frame Video Review</title>
+
+  <!-- Inline SVG Data URI Favicon & Home Screen Icon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M16 20h32v24H16z' fill='none' stroke='white' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M28 26l10 6-10 6z' fill='white'/%3E%3Ccircle cx='46' cy='42' r='6' fill='%23facc15'/%3E%3C/svg%3E">
+
+  <!-- Google Fonts: Inter & JetBrains Mono for crisp timecodes -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            zinc: {
+              950: '#09090b',
+              900: '#121215',
+              850: '#18181b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- jsPDF for multi-page PDF Report Export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    /* Prevent pull-to-refresh and accidental scrolling when drawing on canvas */
+    #drawCanvas {
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Custom sleek range slider for frame scrubbing */
+    input[type="range"].scrub-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].scrub-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #27272a;
+    }
+    input[type="range"].scrub-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #6366f1;
+      border: 2px solid #ffffff;
+      margin-top: -6px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    input[type="range"].scrub-slider::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #27272a;
+    }
+    input[type="range"].scrub-slider::-moz-range-thumb {
+      height: 18px;
+      width: 18px;
+      border-radius: 50%;
+      background: #6366f1;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Hide scrollbars nicely in horizontal toolbars */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Viewport-locked layout to maximize video area in both portrait & landscape */
+    html, body {
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #appMain {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+      padding: 0.375rem;
+      overflow: hidden;
+    }
+
+    #leftPane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #stageWrapper {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+    }
+
+    #videoEl, #demoBgCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    #rightPane {
+      flex: 0 0 auto;
+      max-height: 42dvh;
+      overflow-y: auto;
+    }
+
+    /* Expanded (near-fullscreen video) mode */
+    body.panel-collapsed #rightPane {
+      display: none !important;
+    }
+    body.panel-collapsed #appMain {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    /* Landscape Mode & Desktop: Full-height video left, slim 280px panel right */
+    @media (orientation: landscape), (min-width: 1024px) {
+      #appMain {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 280px;
+        gap: 0.5rem;
+        padding: 0.375rem 0.5rem;
+      }
+      #rightPane {
+        max-height: none;
+        height: 100%;
+        padding-right: 0.125rem;
+      }
+    }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 font-sans h-[100dvh] flex flex-col overflow-hidden selection:bg-indigo-500 selection:text-white">
+
+  <!-- Ultra-Compact Single-Row Top Header -->
+  <header class="shrink-0 z-30 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80 px-2.5 py-1.5">
+    <div class="w-full flex items-center justify-between gap-1.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-6 h-6 shrink-0 rounded-lg bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2"/>
+            <path d="M10 9l5 3-5 3V9z" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h1 class="text-xs sm:text-sm font-bold leading-none tracking-tight shrink-0">FrameNote</h1>
+          <p id="videoNameLabel" class="text-[11px] text-zinc-400 truncate max-w-[90px] sm:max-w-[180px]">No video</p>
+          <span id="videoLinkBadge" class="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium text-amber-300 bg-amber-950/60 border border-amber-800/60 px-1.5 py-0.5 rounded-full shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+            <span id="videoLinkText">No video linked</span>
+          </span>
+          <span id="saveStatusBadge" class="hidden md:inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-1.5 py-0.5 rounded-full shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="saveStatusText">Saved locally</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <!-- Collapsible Panel Toggle (Tools / Expand) -->
+        <button id="togglePanelBtn" type="button" class="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-medium rounded-lg px-2 py-1.5 text-zinc-200 flex items-center gap-1 transition active:scale-95" title="Hide/show tools panel for fullscreen video">
+          <svg id="togglePanelIcon" class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+          </svg>
+          <span id="togglePanelLabel">Expand</span>
+        </button>
+
+        <!-- Sessions Button -->
+        <button id="sessionsBtn" type="button" class="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-medium rounded-lg px-2 py-1.5 text-zinc-200 flex items-center gap-1 transition active:scale-95">
+          <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+          </svg>
+          <span class="hidden sm:inline">Sessions</span>
+        </button>
+
+        <!-- FPS Selector -->
+        <label class="sr-only" for="fpsSelect">FPS</label>
+        <div class="flex items-center gap-1">
+          <select id="fpsSelect" class="bg-zinc-900 border border-zinc-700 text-[11px] font-mono font-medium rounded-lg px-1.5 py-1.5 text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="auto">Auto</option>
+            <option value="23.976">23.976</option>
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="29.97">29.97</option>
+            <option value="30" selected>30</option>
+            <option value="50">50</option>
+            <option value="59.94">59.94</option>
+            <option value="60">60</option>
+            <option value="custom">Custom</option>
+          </select>
+          <input id="customFpsInput" type="number" min="1" max="240" step="0.001" placeholder="FPS" class="hidden w-14 bg-zinc-900 border border-zinc-700 text-[11px] font-mono rounded-lg px-1.5 py-1.5 text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="Custom FPS">
+        </div>
+
+        <!-- Load Local Video Button -->
+        <button type="button" data-file-picker="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+          </svg>
+          <span>Load</span>
+        </button>
+        <input id="videoFileInput" type="file" accept="video/mp4,video/quicktime,video/webm,video/*,.mp4,.mov,.webm,.mkv,.m4v" class="hidden">
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="appMain" class="w-full">
+
+    <!-- Left Pane: Maximized Video + Canvas Stage & Ultra-Compact Transport -->
+    <section id="leftPane" class="bg-zinc-900 rounded-xl border border-zinc-800 overflow-hidden shadow-xl">
+      <div id="stageWrapper" class="relative bg-black flex items-center justify-center select-none overflow-hidden">
+
+        <!-- Empty State Overlay -->
+        <div id="emptyState" class="p-4 text-center space-y-2.5 max-w-sm">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-indigo-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+            </svg>
+          </div>
+          <h2 class="text-sm font-semibold text-zinc-100">Load a video from your phone</h2>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Download your cut from Google Drive, then tap <span class="text-indigo-400 font-medium">Load</span> to step frame-by-frame, draw callouts, and export a PDF or CSV review pack.
+          </p>
+          <div class="flex items-center justify-center gap-2 pt-1">
+            <button type="button" data-file-picker="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition focus:outline-none focus:ring-2 focus:ring-indigo-400">
+              Choose Video File
+            </button>
+            <button id="loadDemoBtn" type="button" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition">
+              Try Demo Canvas
+            </button>
+          </div>
+        </div>
+
+        <!-- Real Video Element -->
+        <video id="videoEl" class="hidden block" playsinline muted preload="metadata"></video>
+
+        <!-- Demo Mode Backdrop Image Canvas -->
+        <canvas id="demoBgCanvas" class="hidden block"></canvas>
+
+        <!-- Drawing Overlay Canvas (precisely layered over video/demo) -->
+        <canvas id="drawCanvas" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10"></canvas>
+
+        <!-- Subtle floating badge when drawing mode is active -->
+        <div id="timecodeBadge" class="hidden absolute top-2 left-2 z-20 bg-black/75 backdrop-blur-sm border border-white/10 rounded-md px-2 py-0.5 flex items-center gap-1.5 pointer-events-none">
+          <span id="overlayTimecode" class="font-mono text-[11px] font-semibold text-white">00:00:00:00</span>
+          <span class="text-zinc-500 text-[10px]">•</span>
+          <span id="overlayFrame" class="font-mono text-[10px] text-indigo-300">F0</span>
+        </div>
+      </div>
+
+      <!-- Ultra-Compact Single-Row Scrub Bar & Transport Controls -->
+      <div class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border-t border-zinc-800/80 space-y-1">
+        <div class="flex items-center gap-2">
+          <span id="currentTimecode" class="font-mono text-[11px] text-indigo-400 font-semibold shrink-0">00:00:00:00</span>
+          <input id="scrubSlider" type="range" min="0" max="100" step="0.001" value="0" class="scrub-slider flex-1 min-w-0" disabled>
+          <span id="durationTimecode" class="font-mono text-[11px] text-zinc-400 shrink-0">00:00:00:00</span>
+        </div>
+        <div class="flex items-center justify-between gap-1">
+          <button id="back1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
+            -1s
+          </button>
+          <button id="prevFrameBtn" type="button" disabled class="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            <span>1F</span>
+          </button>
+          <button id="playPauseBtn" type="button" disabled class="flex-[1.2] bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg shadow-sm flex items-center justify-center gap-1">
+            <svg id="playIcon" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="pauseIcon" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            <span id="playPauseLabel">Play</span>
+          </button>
+          <button id="nextFrameBtn" type="button" disabled class="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
+            <span>1F</span>
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+          <button id="fwd1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
+            +1s
+          </button>
+          <span id="frameReadout" class="hidden sm:inline font-mono text-[10px] text-zinc-400 pl-1 shrink-0">Frame 0 / 0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Pane: Collapsible Drawing Tools, Note Input & Saved Notes -->
+    <div id="rightPane" class="space-y-2.5 pb-4">
+      <!-- Drawing Tools & Color Bar -->
+      <section class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <button data-tool="pen" class="tool-btn active shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-indigo-600 border-indigo-500 text-white">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 112.828 2.828L11.828 15.828a2 2 0 01-1.414.586H7v-3.414a2 2 0 01.586-1.414z"/></svg>
+            Pen
+          </button>
+          <button data-tool="arrow" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 7L7 17M17 7h-6m6 0v6"/></svg>
+            Arrow
+          </button>
+          <button data-tool="rect" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
+            Box
+          </button>
+          <button data-tool="circle" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>
+            Circle
+          </button>
+          <button data-tool="text" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M12 6v12m-4 0h8"/></svg>
+            Text
+          </button>
+        </div>
+
+        <!-- Colors, Thickness, Undo & Clear -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+          <!-- Color Swatches -->
+          <div class="flex items-center gap-1.5">
+            <button data-color="#ef4444" class="color-btn w-6 h-6 rounded-full bg-red-500 ring-2 ring-white ring-offset-2 ring-offset-zinc-900 transition" title="Red"></button>
+            <button data-color="#facc15" class="color-btn w-6 h-6 rounded-full bg-yellow-400 transition" title="Yellow"></button>
+            <button data-color="#22c55e" class="color-btn w-6 h-6 rounded-full bg-green-500 transition" title="Green"></button>
+            <button data-color="#06b6d4" class="color-btn w-6 h-6 rounded-full bg-cyan-500 transition" title="Cyan"></button>
+            <button data-color="#ffffff" class="color-btn w-6 h-6 rounded-full bg-white transition" title="White"></button>
+          </div>
+
+          <!-- Brush Thickness + Actions -->
+          <div class="flex items-center gap-1.5">
+            <select id="strokeWidthSelect" class="bg-zinc-800 border border-zinc-700 text-[11px] rounded-lg px-1.5 py-1 text-zinc-200 focus:outline-none">
+              <option value="2">Thin</option>
+              <option value="4" selected>Med</option>
+              <option value="7">Thick</option>
+            </select>
+            <button id="undoBtn" type="button" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium px-2 py-1 rounded-lg border border-zinc-700 active:scale-95 transition">
+              Undo
+            </button>
+            <button id="clearBtn" type="button" class="bg-zinc-800 hover:bg-red-950/60 hover:text-red-300 text-zinc-300 text-[11px] font-medium px-2 py-1 rounded-lg border border-zinc-700 active:scale-95 transition">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Text Label Input (shown when Text tool is tapped on canvas) -->
+        <div id="textPromptBar" class="hidden flex items-center gap-1.5 pt-2 border-t border-zinc-800">
+          <input id="canvasTextInput" type="text" placeholder="Type label..." class="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <button id="applyTextBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg">Place</button>
+          <button id="cancelTextBtn" type="button" class="bg-zinc-800 text-zinc-300 text-[11px] px-2 py-1.5 rounded-lg">Cancel</button>
+        </div>
+      </section>
+
+      <!-- Comment Input & Save Frame Note -->
+      <section class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <label for="commentInput" class="text-[11px] font-semibold text-zinc-300">Note for Frame</label>
+          <span id="noteTargetStamp" class="font-mono text-[10px] text-indigo-400">00:00:00:00 • F0</span>
+        </div>
+        <textarea id="commentInput" rows="2" placeholder="Describe the edit, fix, or feedback..." class="w-full bg-zinc-950 border border-zinc-700/90 rounded-lg px-2.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+        <button id="saveNoteBtn" type="button" disabled class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 active:scale-[0.99] transition text-white font-semibold text-xs py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/20">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+          <span>Save Frame Note</span>
+        </button>
+      </section>
+
+      <!-- Review List & Export Package -->
+      <section class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+          <h2 class="text-xs font-bold text-zinc-100 flex items-center gap-1.5">
+            Notes
+            <span id="noteCountBadge" class="bg-zinc-800 text-zinc-300 font-mono text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+          </h2>
+
+          <div class="flex items-center gap-1.5">
+            <button id="exportCsvBtn" type="button" disabled class="bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-zinc-700 flex items-center gap-1 transition">
+              CSV
+            </button>
+            <button id="exportPdfBtn" type="button" disabled class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm transition">
+              Export PDF
+            </button>
+          </div>
+        </div>
+
+        <!-- Empty List Message -->
+        <div id="emptyNotesMsg" class="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-xl p-4 text-center text-[11px] text-zinc-500">
+          No frame notes saved yet. Pause on a frame, annotate, and tap <span class="text-zinc-300 font-medium">Save Frame Note</span>.
+        </div>
+        <!-- Saved Notes Container -->
+        <div id="notesList" class="space-y-2"></div>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- Sessions Manager Modal -->
+  <div id="sessionsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white">Saved Review Sessions</h3>
+          <p class="text-[11px] text-zinc-400">Stored offline in your browser via IndexedDB</p>
+        </div>
+        <button id="closeSessionsBtn" type="button" class="text-zinc-400 hover:text-white p-1.5 rounded-lg hover:bg-zinc-800">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Session Actions Toolbar -->
+      <div class="px-4 py-2.5 bg-zinc-950/60 border-b border-zinc-800 flex flex-wrap items-center gap-2">
+        <button id="newSessionBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          New Session
+        </button>
+        <button id="exportJsonBtn" type="button" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition">
+          Export JSON
+        </button>
+        <button type="button" data-file-picker="importJsonInput" class="cursor-pointer bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition focus:outline-none focus:ring-2 focus:ring-indigo-400">
+          Import JSON
+        </button>
+        <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden">
+      </div>
+
+      <!-- Sessions List -->
+      <div id="sessionsList" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (replaces alert/confirm) -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 bg-zinc-800 text-white text-xs font-medium px-4 py-2.5 rounded-full border border-zinc-700 shadow-2xl"></div>
+
+  <!-- Video Fingerprint Mismatch Prompt Modal -->
+  <div id="mismatchModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-amber-700/70 rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+      <div class="flex items-start gap-2.5">
+        <div class="w-8 h-8 shrink-0 rounded-xl bg-amber-950/80 border border-amber-700/60 flex items-center justify-center text-amber-400">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="text-sm font-bold text-white">Same filename, different file details</h3>
+          <p id="mismatchSummary" class="text-xs text-zinc-300 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="bg-zinc-950/70 border border-zinc-800 rounded-xl p-2.5 text-[11px] font-mono space-y-1 text-zinc-400">
+        <div id="mismatchExistingInfo"></div>
+        <div id="mismatchNewInfo"></div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="mismatchLinkExistingBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700">
+          Link to Existing Session
+        </button>
+        <button id="mismatchNewSessionBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">
+          Start New Session
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Note Modal -->
+  <div id="editModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-white">Edit Frame Comment</h3>
+        <span id="editModalStamp" class="font-mono text-xs text-indigo-400"></span>
+      </div>
+      <textarea id="editModalTextarea" rows="3" class="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="editCancelBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-zinc-800 text-zinc-300">Cancel</button>
+        <button id="editSaveBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
