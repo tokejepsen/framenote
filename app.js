@@ -92,6 +92,27 @@ function generateId() {
   return 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function isPngDataUrl(value) {
+  return typeof value === 'string' &&
+    value.startsWith('data:image/png;base64,iVBORw0KGgo') &&
+    /^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
+}
+
+function isValidNote(note) {
+  return note && typeof note === 'object' &&
+    typeof note.id === 'string' && note.id.length > 0 &&
+    Number.isFinite(note.timestamp) && note.timestamp >= 0 &&
+    typeof note.timecode === 'string' &&
+    Number.isSafeInteger(note.frameNumber) && note.frameNumber >= 0 &&
+    typeof note.comment === 'string' && isPngDataUrl(note.imageDataUrl);
+}
+
 function setSaveStatus(statusText, isSaving = false) {
   if (!el.saveStatusText) return;
   el.saveStatusText.textContent = statusText;
@@ -166,8 +187,10 @@ async function persistCurrentSession() {
       notes: state.notes
     };
     await dbPutSession(sessionObj);
-    localStorage.setItem('framenote_last_session_id', state.sessionId);
-    setSaveStatus('Saved locally', false);
+    if (state.sessionId === sessionObj.id) {
+      localStorage.setItem('framenote_last_session_id', sessionObj.id);
+      setSaveStatus('Saved locally', false);
+    }
   } catch (err) {
     console.error('Failed to save session:', err);
     setSaveStatus('Save error', false);
@@ -267,11 +290,13 @@ function getFrameNumber(timeSec, fps) {
 
 function formatTimecode(timeSec, fps) {
   const safeFps = Number(fps) || 30;
-  const total = Math.max(0, Number(timeSec) || 0);
+  const frameNumber = getFrameNumber(timeSec, safeFps);
+  const nominalFps = Math.round(safeFps);
+  const total = Math.floor(frameNumber / nominalFps);
   const hrs = Math.floor(total / 3600);
   const mins = Math.floor((total % 3600) / 60);
-  const secs = Math.floor(total % 60);
-  const frames = Math.floor((total % 1) * safeFps);
+  const secs = total % 60;
+  const frames = frameNumber % nominalFps;
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)}:${pad(frames)}`;
 }
@@ -295,6 +320,18 @@ function syncCanvasSize() {
     const w = Math.round(rect.width);
     const h = Math.round(rect.height);
     if (el.drawCanvas.width !== w || el.drawCanvas.height !== h) {
+      const sx = w / el.drawCanvas.width;
+      const sy = h / el.drawCanvas.height;
+      const scalePoint = point => { point.x *= sx; point.y *= sy; };
+      [...state.strokes, state.currentStroke].filter(Boolean).forEach(stroke => {
+        if (stroke.points) stroke.points.forEach(scalePoint);
+        else if (stroke.type === 'text') scalePoint(stroke);
+        else {
+          stroke.x1 *= sx; stroke.x2 *= sx;
+          stroke.y1 *= sy; stroke.y2 *= sy;
+        }
+      });
+      if (state.pendingTextPos) scalePoint(state.pendingTextPos);
       el.drawCanvas.width = w;
       el.drawCanvas.height = h;
       redrawCanvas();
@@ -384,7 +421,7 @@ function applyFpsValue(newFps, options = {}) {
   }
 }
 
-function detectVideoFps(video) {
+function detectVideoFps(video, token = videoLoadToken) {
   return new Promise((resolve) => {
     if (!video || typeof video.requestVideoFrameCallback !== 'function') {
       resolve(null);
@@ -402,6 +439,10 @@ function detectVideoFps(video) {
       if (finished) return;
       finished = true;
       clearTimeout(timeoutId);
+      if (token !== videoLoadToken) {
+        resolve(null);
+        return;
+      }
       video.pause();
       video.muted = originalMuted;
       if (Number.isFinite(originalTime)) {
@@ -469,12 +510,13 @@ function finalizeVideoStage(duration) {
   el.scrubSlider.max = safeDur > 0 ? safeDur : 100;
   el.scrubSlider.step = (1 / state.fps).toFixed(4);
   enableControls(true);
+  el.saveNoteBtn.disabled = !state.videoLinked;
   syncCanvasSize();
   updateTimeReadouts();
   clearStrokes();
 }
 
-async function matchOrCreateSessionForFile(file, duration) {
+async function matchOrCreateSessionForFile(file, duration, token) {
   const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const fp = computeVideoFingerprint(file.name, file.size, safeDur);
   const nameSizeKey = computeNameSizeKey(file.name, file.size);
@@ -483,12 +525,17 @@ async function matchOrCreateSessionForFile(file, duration) {
   try {
     sessions = await dbGetAllSessions();
   } catch (err) {
+    if (token !== videoLoadToken) return false;
     console.error('IndexedDB read error during video match:', err);
+    state.sessionId = generateId();
+    state.notes = [];
+    renderNotes();
     applyVideoMetadataToState(file, safeDur, fp);
     finalizeVideoStage(safeDur);
     showToast(`Loaded ${file.name} (offline storage unavailable)`);
-    return;
+    return true;
   }
+  if (token !== videoLoadToken) return false;
 
   // 1. Exact fingerprint match (name + size + duration)
   let match = sessions.find(s => s.videoFingerprint && s.videoFingerprint === fp);
@@ -508,9 +555,10 @@ async function matchOrCreateSessionForFile(file, duration) {
     } catch (err) {
       console.error('Failed to persist matched session:', err);
     }
+    if (token !== videoLoadToken) return false;
     finalizeVideoStage(safeDur);
     showToast(`Linked to video: ${file.name} (${state.notes.length} saved notes restored)`);
-    return;
+    return true;
   }
 
   // 3. Same filename exists, but size/duration differs -> ask user
@@ -520,12 +568,12 @@ async function matchOrCreateSessionForFile(file, duration) {
   );
 
   if (nameOnlyMatch) {
-    state.pendingMismatch = { file, duration: safeDur, fp, existingSession: nameOnlyMatch };
+    state.pendingMismatch = { file, duration: safeDur, fp, existingSession: nameOnlyMatch, token };
     el.mismatchSummary.textContent = `A saved session already exists for "${nameOnlyMatch.videoName}", but this file has a different size or duration.`;
     el.mismatchExistingInfo.textContent = `Saved: ${nameOnlyMatch.videoFileName || nameOnlyMatch.videoName} • ${formatFileSize(nameOnlyMatch.videoSize)} • ${(nameOnlyMatch.duration || 0).toFixed(1)}s (${(nameOnlyMatch.notes || []).length} notes)`;
     el.mismatchNewInfo.textContent = `Loaded: ${file.name} • ${formatFileSize(file.size)} • ${safeDur.toFixed(1)}s`;
     el.mismatchModal.classList.remove('hidden');
-    return;
+    return false;
   }
 
   // 4. Brand-new video -> create a fresh session bound to this file so notes never mix
@@ -533,54 +581,102 @@ async function matchOrCreateSessionForFile(file, duration) {
   state.notes = [];
   applyVideoMetadataToState(file, safeDur, fp);
   renderNotes();
-  finalizeVideoStage(safeDur);
   try {
     await persistCurrentSession();
   } catch (err) {
     console.error('Failed to persist new session:', err);
   }
+  if (token !== videoLoadToken) return false;
+  finalizeVideoStage(safeDur);
   showToast(`Linked to video: ${file.name} (new session started)`);
+  return true;
 }
 
 el.mismatchLinkExistingBtn.addEventListener('click', async () => {
   const pending = state.pendingMismatch;
   el.mismatchModal.classList.add('hidden');
   state.pendingMismatch = null;
-  if (!pending) return;
+  if (!pending || pending.token !== videoLoadToken) return;
 
   loadSessionIntoState(pending.existingSession, { preserveVideoLink: true });
   applyVideoMetadataToState(pending.file, pending.duration, pending.fp);
-  finalizeVideoStage(pending.duration);
   try {
     await persistCurrentSession();
   } catch (err) {
     console.error('Failed to persist linked session:', err);
   }
+  if (pending.token !== videoLoadToken) return;
+  finalizeVideoStage(pending.duration);
   showToast(`Linked to video: ${pending.file.name} (${state.notes.length} saved notes restored)`);
+  detectAutoFps(pending.token);
 });
 
 el.mismatchNewSessionBtn.addEventListener('click', async () => {
   const pending = state.pendingMismatch;
   el.mismatchModal.classList.add('hidden');
   state.pendingMismatch = null;
-  if (!pending) return;
+  if (!pending || pending.token !== videoLoadToken) return;
 
   state.sessionId = generateId();
   state.notes = [];
   applyVideoMetadataToState(pending.file, pending.duration, pending.fp);
   renderNotes();
-  finalizeVideoStage(pending.duration);
   try {
     await persistCurrentSession();
   } catch (err) {
     console.error('Failed to persist new session:', err);
   }
+  if (pending.token !== videoLoadToken) return;
+  finalizeVideoStage(pending.duration);
   showToast(`Linked to video: ${pending.file.name} (new session started)`);
+  detectAutoFps(pending.token);
 });
+
+function resetMedia() {
+  ++videoLoadToken;
+  state.pendingMismatch = null;
+  el.mismatchModal.classList.add('hidden');
+  stopDemoPlayback();
+  el.videoEl.pause();
+  el.videoEl.onloadedmetadata = null;
+  el.videoEl.onloadeddata = null;
+  el.videoEl.onerror = null;
+  el.videoEl.removeAttribute('src');
+  el.videoEl.load();
+  if (activeObjectUrl) URL.revokeObjectURL(activeObjectUrl);
+  activeObjectUrl = null;
+  state.isDemoMode = false;
+  state.mediaLoaded = false;
+  state.videoLinked = false;
+  state.currentTime = 0;
+  state.isDrawing = false;
+  state.pendingTextPos = null;
+  el.textPromptBar.classList.add('hidden');
+  el.canvasTextInput.value = '';
+  clearStrokes();
+  enableControls(false);
+  el.videoEl.classList.add('hidden');
+  el.demoBgCanvas.classList.add('hidden');
+  el.drawCanvas.classList.add('hidden');
+  el.timecodeBadge.classList.add('hidden');
+  el.emptyState.classList.remove('hidden');
+}
+
+async function detectAutoFps(token) {
+  if (token !== videoLoadToken || state.fpsMode !== 'auto') return;
+  const detected = await detectVideoFps(el.videoEl, token);
+  if (token !== videoLoadToken || state.fpsMode !== 'auto' || !detected) return;
+  state.fpsAutoDetected = true;
+  applyFpsValue(detected, { save: true });
+  el.fpsSelect.value = 'auto';
+  el.customFpsInput.classList.add('hidden');
+  showToast(`FPS set to ${detected} (auto-detected)`);
+}
 
 function loadLocalVideoFile(file) {
   if (!file) return;
-  const token = ++videoLoadToken;
+  resetMedia();
+  const token = videoLoadToken;
   let metadataHandled = false;
 
   stopDemoPlayback();
@@ -608,26 +704,10 @@ function loadLocalVideoFile(file) {
     finalizeVideoStage(dur);
     // Run IndexedDB fingerprinting & session matching asynchronously without blocking playback
     Promise.resolve().then(async () => {
-      await matchOrCreateSessionForFile(file, dur);
-      // Auto-detect FPS if user is on 'auto' or this is a brand-new video session
-      if (token === videoLoadToken && (state.fpsMode === 'auto' || !state.fpsAutoDetected)) {
-        const detected = await detectVideoFps(el.videoEl);
-        if (token === videoLoadToken && detected) {
-          state.fpsAutoDetected = true;
-          applyFpsValue(detected, { save: true });
-          const matchOpt = STANDARD_FPS.find(r => Math.abs(r - detected) < 0.01);
-          if (matchOpt) {
-            el.fpsSelect.value = state.fpsMode === 'auto' ? 'auto' : String(matchOpt);
-            el.customFpsInput.classList.add('hidden');
-          } else {
-            el.fpsSelect.value = 'custom';
-            el.customFpsInput.value = String(detected);
-            el.customFpsInput.classList.remove('hidden');
-          }
-          showToast(`FPS set to ${detected} (auto-detected)`);
-        }
-      }
+      const matched = await matchOrCreateSessionForFile(file, dur, token);
+      if (matched) await detectAutoFps(token);
     }).catch((err) => {
+      if (token !== videoLoadToken) return;
       console.error('Video session matching failed:', err);
       showToast(`Loaded ${file.name} (could not sync saved notes)`);
     });
@@ -660,6 +740,10 @@ el.videoFileInput.addEventListener('change', (e) => {
   }
   // Allow re-selecting the exact same file
   e.target.value = '';
+});
+
+document.querySelectorAll('[data-file-picker]').forEach(button => {
+  button.addEventListener('click', () => document.getElementById(button.dataset.filePicker).click());
 });
 
 // Optional drag-and-drop support onto the video stage
@@ -735,6 +819,10 @@ function stopDemoPlayback() {
 }
 
 el.loadDemoBtn.addEventListener('click', () => {
+  resetMedia();
+  state.sessionId = generateId();
+  state.notes = [];
+  renderNotes();
   state.isDemoMode = true;
   state.mediaLoaded = true;
   state.videoName = 'Demo_Test_Cut';
@@ -743,9 +831,6 @@ el.loadDemoBtn.addEventListener('click', () => {
   state.videoLastModified = 0;
   state.videoFingerprint = 'demo_test_cut.mp4::0::100';
   state.videoLinked = true;
-  if (!state.sessionId) {
-    state.sessionId = generateId();
-  }
   state.duration = 10;
   state.currentTime = 0;
 
@@ -847,9 +932,11 @@ el.fpsSelect.addEventListener('change', async (e) => {
   }
   el.customFpsInput.classList.add('hidden');
   if (val === 'auto') {
-    if (!state.isDemoMode && state.mediaLoaded) {
+    if (!state.isDemoMode && state.mediaLoaded && state.videoLinked) {
       showToast('Detecting video FPS...');
-      const detected = await detectVideoFps(el.videoEl);
+      const token = videoLoadToken;
+      const detected = await detectVideoFps(el.videoEl, token);
+      if (token !== videoLoadToken || state.fpsMode !== 'auto') return;
       if (detected) {
         state.fpsAutoDetected = true;
         applyFpsValue(detected, { save: true });
@@ -1078,7 +1165,11 @@ el.cancelTextBtn.addEventListener('click', () => {
 
 // Save Frame Note (composites video frame + drawing overlay)
 el.saveNoteBtn.addEventListener('click', () => {
-  if (!state.mediaLoaded) return;
+  if (!state.mediaLoaded || !state.videoLinked || el.saveNoteBtn.disabled) return;
+  if (!state.isDemoMode && el.videoEl.seeking) {
+    showToast('Wait for the video to finish seeking');
+    return;
+  }
   const comment = el.commentInput.value.trim();
   if (!comment && state.strokes.length === 0) {
     showToast('Add a drawing or comment first');
@@ -1137,23 +1228,32 @@ function renderNotes() {
     card.className = 'bg-zinc-900 border border-zinc-800 rounded-2xl p-3 flex gap-3 items-start hover:border-zinc-700 transition';
 
     card.innerHTML = `
-      <button type="button" data-seek="${note.timestamp}" class="shrink-0 w-24 sm:w-28 aspect-video rounded-xl overflow-hidden bg-black border border-zinc-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="Jump to frame">
-        <img src="${note.imageDataUrl}" alt="Frame ${note.frameNumber}" class="w-full h-full object-cover">
+      <button type="button" data-seek class="shrink-0 w-24 sm:w-28 aspect-video rounded-xl overflow-hidden bg-black border border-zinc-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="Jump to frame">
+        <img class="w-full h-full object-cover">
       </button>
       <div class="flex-1 min-w-0 space-y-1">
         <div class="flex items-center justify-between gap-2">
-          <button type="button" data-seek="${note.timestamp}" class="font-mono text-xs font-semibold text-indigo-400 hover:underline">
-            ${note.timecode} <span class="text-zinc-500 font-normal">• F${note.frameNumber}</span>
+          <button type="button" data-seek class="font-mono text-xs font-semibold text-indigo-400 hover:underline">
+            <span class="note-timecode"></span> <span class="note-frame text-zinc-500 font-normal"></span>
           </button>
         </div>
         <p class="text-xs sm:text-sm text-zinc-200 break-words leading-snug"></p>
         <div class="flex items-center gap-3 pt-1">
-          <button type="button" data-edit="${note.id}" class="text-[11px] font-medium text-zinc-400 hover:text-white">Edit</button>
-          <button type="button" data-dl="${note.id}" class="text-[11px] font-medium text-zinc-400 hover:text-emerald-400">PNG</button>
-          <button type="button" data-del="${note.id}" class="text-[11px] font-medium text-zinc-400 hover:text-red-400">Delete</button>
+          <button type="button" data-edit class="text-[11px] font-medium text-zinc-400 hover:text-white">Edit</button>
+          <button type="button" data-dl class="text-[11px] font-medium text-zinc-400 hover:text-emerald-400">PNG</button>
+          <button type="button" data-del class="text-[11px] font-medium text-zinc-400 hover:text-red-400">Delete</button>
         </div>
       </div>
     `;
+    const img = card.querySelector('img');
+    if (isPngDataUrl(note.imageDataUrl)) img.src = note.imageDataUrl;
+    img.alt = `Frame ${note.frameNumber}`;
+    card.querySelector('.note-timecode').textContent = note.timecode;
+    card.querySelector('.note-frame').textContent = `• F${note.frameNumber}`;
+    card.querySelectorAll('[data-seek]').forEach(btn => { btn.dataset.seek = note.timestamp; });
+    card.querySelector('[data-edit]').dataset.edit = note.id;
+    card.querySelector('[data-dl]').dataset.dl = note.id;
+    card.querySelector('[data-del]').dataset.del = note.id;
     card.querySelector('p').textContent = note.comment;
     el.notesList.appendChild(card);
   });
@@ -1169,7 +1269,7 @@ function renderNotes() {
   el.notesList.querySelectorAll('[data-dl]').forEach(btn => {
     btn.addEventListener('click', () => {
       const note = state.notes.find(n => n.id === btn.dataset.dl);
-      if (!note) return;
+      if (!note || !isPngDataUrl(note.imageDataUrl)) return;
       const a = document.createElement('a');
       a.href = note.imageDataUrl;
       const safeTc = note.timecode.replace(/:/g, '-');
@@ -1270,12 +1370,11 @@ el.exportPdfBtn.addEventListener('click', () => {
 
   state.notes.forEach((note, idx) => {
     const imgProps = doc.getImageProperties(note.imageDataUrl);
-    const imgW = contentW;
-    const imgH = Math.min(92, (imgProps.height / imgProps.width) * imgW);
+    const imgW = Math.min(contentW, 92 * imgProps.width / imgProps.height);
+    const imgH = imgW * imgProps.height / imgProps.width;
     const textLines = doc.splitTextToSize(note.comment, contentW);
-    const blockH = 12 + imgH + (textLines.length * 5.2) + 10;
 
-    if (y + blockH > pageH - margin) {
+    if (y + 10.5 + imgH + 5.5 + 5.2 > pageH - margin) {
       doc.addPage();
       y = margin;
     }
@@ -1297,8 +1396,15 @@ el.exportPdfBtn.addEventListener('click', () => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(39, 39, 42);
-    doc.text(textLines, margin, y);
-    y += textLines.length * 5.2 + 8;
+    textLines.forEach(line => {
+      if (y + 5.2 > pageH - margin) {
+        doc.addPage();
+        y = margin;
+      }
+      doc.text(line, margin, y);
+      y += 5.2;
+    });
+    y += 8;
 
     // Subtle Divider
     doc.setDrawColor(228, 228, 231);
@@ -1313,6 +1419,7 @@ el.exportPdfBtn.addEventListener('click', () => {
  * Sessions Manager UI & Auto-Restore on Launch
  */
 function loadSessionIntoState(session, options = {}) {
+  if (!options.preserveVideoLink) resetMedia();
   state.sessionId = session.id;
   state.videoName = session.videoName || 'Untitled Video';
   state.videoFileName = session.videoFileName || '';
@@ -1327,7 +1434,7 @@ function loadSessionIntoState(session, options = {}) {
 
   el.videoNameLabel.textContent = state.videoFileName || state.videoName;
   const hasOption = Array.from(el.fpsSelect.options).some(o => o.value === state.fpsMode);
-  if (hasOption) {
+  if (hasOption && state.fpsMode !== 'custom') {
     el.fpsSelect.value = state.fpsMode;
     el.customFpsInput.classList.add('hidden');
   } else {
@@ -1369,17 +1476,17 @@ async function renderSessionsList() {
     row.innerHTML = `
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
-          <p class="text-xs font-semibold text-white truncate">${sess.videoName || 'Untitled Video'}</p>
+          <p class="text-xs font-semibold text-white truncate">${escapeHtml(sess.videoName || 'Untitled Video')}</p>
           ${isCurrent ? '<span class="text-[10px] font-medium text-indigo-300 bg-indigo-900/60 px-1.5 py-0.5 rounded">Active</span>' : ''}
           ${linkStatusHtml}
         </div>
-        <p class="text-[11px] text-zinc-400 font-mono mt-0.5">${noteCount} note${noteCount === 1 ? '' : 's'} • ${sess.fps || 30} FPS • ${dateLabel}</p>
-        <p class="text-[10px] text-zinc-500 font-mono truncate mt-0.5">File: ${fileInfo}</p>
+        <p class="text-[11px] text-zinc-400 font-mono mt-0.5">${noteCount} note${noteCount === 1 ? '' : 's'} • ${escapeHtml(sess.fps || 30)} FPS • ${escapeHtml(dateLabel)}</p>
+        <p class="text-[10px] text-zinc-500 font-mono truncate mt-0.5">File: ${escapeHtml(fileInfo)}</p>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        ${!isCurrent ? `<button type="button" data-load-sess="${sess.id}" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg">Open</button>` : ''}
-        <button type="button" data-rename-sess="${sess.id}" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] px-2 py-1.5 rounded-lg">Rename</button>
-        <button type="button" data-del-sess="${sess.id}" class="bg-zinc-800 hover:bg-red-950/70 hover:text-red-300 text-zinc-400 text-[11px] px-2 py-1.5 rounded-lg">Del</button>
+        ${!isCurrent ? `<button type="button" data-load-sess="${escapeHtml(sess.id)}" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg">Open</button>` : ''}
+        <button type="button" data-rename-sess="${escapeHtml(sess.id)}" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] px-2 py-1.5 rounded-lg">Rename</button>
+        <button type="button" data-del-sess="${escapeHtml(sess.id)}" class="bg-zinc-800 hover:bg-red-950/70 hover:text-red-300 text-zinc-400 text-[11px] px-2 py-1.5 rounded-lg">Del</button>
       </div>
     `;
     el.sessionsList.appendChild(row);
@@ -1441,6 +1548,7 @@ el.closeSessionsBtn.addEventListener('click', () => {
 });
 
 el.newSessionBtn.addEventListener('click', async () => {
+  resetMedia();
   state.sessionId = generateId();
   state.videoName = 'Untitled Session';
   state.videoFileName = '';
@@ -1491,7 +1599,16 @@ el.importJsonInput.addEventListener('change', async (e) => {
   try {
     const text = await file.text();
     const data = JSON.parse(text);
-    if (!Array.isArray(data.notes)) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.notes) ||
+        !data.notes.every(isValidNote) ||
+        new Set(data.notes.map(note => note.id)).size !== data.notes.length ||
+        ['videoName', 'videoFileName', 'videoFingerprint', 'fpsMode'].some(
+          key => data[key] != null && typeof data[key] !== 'string'
+        ) ||
+        (data.fps != null && (!Number.isFinite(data.fps) || data.fps <= 0 || data.fps > 240)) ||
+        ['duration', 'videoSize', 'videoLastModified'].some(
+          key => data[key] != null && (!Number.isFinite(data[key]) || data[key] < 0)
+        )) {
       throw new Error('Invalid session file');
     }
     const imported = {
@@ -1522,8 +1639,10 @@ el.importJsonInput.addEventListener('change', async (e) => {
 
 // Auto-restore most recent session on startup
 (async function initStorage() {
+  const token = videoLoadToken;
   try {
     const sessions = await dbGetAllSessions();
+    if (token !== videoLoadToken) return;
     if (sessions.length > 0) {
       const lastId = localStorage.getItem('framenote_last_session_id');
       const match = sessions.find(s => s.id === lastId) || sessions[0];

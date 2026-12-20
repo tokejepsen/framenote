@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#09090b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -220,12 +220,12 @@
         </div>
 
         <!-- Load Local Video Button -->
-        <label for="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm">
+        <button type="button" data-file-picker="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
           </svg>
           <span>Load</span>
-        </label>
+        </button>
         <input id="videoFileInput" type="file" accept="video/mp4,video/quicktime,video/webm,video/*,.mp4,.mov,.webm,.mkv,.m4v" class="hidden">
       </div>
     </div>
@@ -250,9 +250,9 @@
             Download your cut from Google Drive, then tap <span class="text-indigo-400 font-medium">Load</span> to step frame-by-frame, draw callouts, and export a PDF or CSV review pack.
           </p>
           <div class="flex items-center justify-center gap-2 pt-1">
-            <label for="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition">
+            <button type="button" data-file-picker="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition focus:outline-none focus:ring-2 focus:ring-indigo-400">
               Choose Video File
-            </label>
+            </button>
             <button id="loadDemoBtn" type="button" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition">
               Try Demo Canvas
             </button>
@@ -434,9 +434,9 @@
         <button id="exportJsonBtn" type="button" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition">
           Export JSON
         </button>
-        <label for="importJsonInput" class="cursor-pointer bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition">
+        <button type="button" data-file-picker="importJsonInput" class="cursor-pointer bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium px-3 py-2 rounded-xl border border-zinc-700 transition focus:outline-none focus:ring-2 focus:ring-indigo-400">
           Import JSON
-        </label>
+        </button>
         <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden">
       </div>
 
