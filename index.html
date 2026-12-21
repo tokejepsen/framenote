@@ -260,7 +260,7 @@
         </div>
 
         <!-- Real Video Element -->
-        <video id="videoEl" class="hidden block" playsinline muted preload="metadata"></video>
+        <video id="videoEl" class="hidden block" playsinline preload="metadata"></video>
 
         <!-- Demo Mode Backdrop Image Canvas -->
         <canvas id="demoBgCanvas" class="hidden block"></canvas>
@@ -302,6 +302,10 @@
           </button>
           <button id="fwd1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
             +1s
+          </button>
+          <button id="muteBtn" type="button" disabled aria-pressed="false" aria-label="Mute audio" title="Mute audio" class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 rounded-lg border border-zinc-700/70 flex items-center justify-center">
+            <svg id="volumeOnIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>
+            <svg id="volumeOffIcon" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5zM16 9l6 6M22 9l-6 6"/></svg>
           </button>
           <span id="frameReadout" class="hidden sm:inline font-mono text-[10px] text-zinc-400 pl-1 shrink-0">Frame 0 / 0</span>
         </div>

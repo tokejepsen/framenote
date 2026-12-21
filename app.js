@@ -27,6 +27,7 @@ const state = {
   editingNoteId: null,
   demoPlaying: false,
   demoTimer: null,
+  audioMuted: false,
   pendingMismatch: null
 };
 
@@ -280,6 +281,9 @@ const el = {
   playPauseLabel: document.getElementById('playPauseLabel'),
   nextFrameBtn: document.getElementById('nextFrameBtn'),
   fwd1sBtn: document.getElementById('fwd1sBtn'),
+  muteBtn: document.getElementById('muteBtn'),
+  volumeOnIcon: document.getElementById('volumeOnIcon'),
+  volumeOffIcon: document.getElementById('volumeOffIcon'),
   strokeWidthSelect: document.getElementById('strokeWidthSelect'),
   undoBtn: document.getElementById('undoBtn'),
   clearBtn: document.getElementById('clearBtn'),
@@ -351,6 +355,7 @@ function enableControls(enabled) {
   el.playPauseBtn.disabled = disabled;
   el.nextFrameBtn.disabled = disabled;
   el.fwd1sBtn.disabled = disabled;
+  el.muteBtn.disabled = disabled || state.isDemoMode;
   el.saveNoteBtn.disabled = disabled;
 }
 
@@ -486,7 +491,7 @@ function detectVideoFps(video, token = videoLoadToken) {
         return;
       }
       video.pause();
-      video.muted = originalMuted;
+      video.muted = video === el.videoEl ? state.audioMuted : originalMuted;
       if (Number.isFinite(originalTime)) {
         video.currentTime = originalTime;
       }
@@ -908,6 +913,19 @@ function setPlayUI(isPlaying) {
   el.playPauseLabel.textContent = isPlaying ? 'Pause' : 'Play';
 }
 
+function setAudioMuted(muted) {
+  state.audioMuted = muted;
+  el.videoEl.muted = muted;
+  el.volumeOnIcon.classList.toggle('hidden', muted);
+  el.volumeOffIcon.classList.toggle('hidden', !muted);
+  const label = muted ? 'Unmute audio' : 'Mute audio';
+  el.muteBtn.setAttribute('aria-pressed', String(muted));
+  el.muteBtn.setAttribute('aria-label', label);
+  el.muteBtn.title = label;
+}
+
+el.muteBtn.addEventListener('click', () => setAudioMuted(!state.audioMuted));
+
 function seekTo(time) {
   const dur = state.isDemoMode ? state.duration : (el.videoEl.duration || 0);
   const clamped = Math.max(0, Math.min(dur, time));
@@ -937,6 +955,7 @@ el.playPauseBtn.addEventListener('click', () => {
     }
   } else {
     if (el.videoEl.paused) {
+      el.videoEl.muted = state.audioMuted;
       el.videoEl.play();
       setPlayUI(true);
     } else {
