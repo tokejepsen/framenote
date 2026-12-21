@@ -1034,9 +1034,9 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     state.tool = btn.dataset.tool;
     document.querySelectorAll('.tool-btn').forEach(b => {
-      b.className = 'tool-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition bg-zinc-800 border-zinc-700 text-zinc-300';
+      b.className = 'tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300';
     });
-    btn.className = 'tool-btn active shrink-0 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition bg-indigo-600 border-indigo-500 text-white';
+    btn.className = 'tool-btn active shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-indigo-600 border-indigo-500 text-white';
     el.textPromptBar.classList.add('hidden');
   });
 });

@@ -134,36 +134,178 @@
       overflow-y: auto;
     }
 
-    /* Expanded (near-fullscreen video) mode */
-    body.panel-collapsed #rightPane {
-      display: none !important;
-    }
-    body.panel-collapsed #appMain {
-      grid-template-columns: minmax(0, 1fr) !important;
-    }
-
-    /* Landscape Mode & Desktop: Full-height video left, slim 280px panel right */
+    /* Landscape Mode & Desktop: full-height video left; header, transport and tools stacked in a 280px side column */
     @media (orientation: landscape), (min-width: 1024px) {
-      #appMain {
-        display: grid;
+      body {
+        display: grid !important;
         grid-template-columns: minmax(0, 1fr) 280px;
-        gap: 0.5rem;
+        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-areas:
+          "stage header"
+          "stage transport"
+          "stage tools";
+        column-gap: 0.5rem;
+        row-gap: 0.375rem;
         padding: 0.375rem 0.5rem;
       }
-      #rightPane {
-        max-height: none;
+      #appMain, #leftPane {
+        display: contents;
+      }
+      #stageWrapper {
+        grid-area: stage;
         height: 100%;
+        border: 1px solid #27272a;
+        border-radius: 0.75rem;
+      }
+      #appHeader {
+        grid-area: header;
+        background: #121215;
+        border: 1px solid #27272a;
+        border-radius: 0.75rem;
+        padding: 0.375rem 0.5rem;
+      }
+      #headerRow, #headerBrand > div {
+        flex-wrap: wrap;
+        row-gap: 0.375rem;
+      }
+      #headerActions {
+        width: 100%;
+        justify-content: space-between;
+      }
+      #sessionsBtn > span {
+        display: none;
+      }
+      #transportBar {
+        grid-area: transport;
+        border: 1px solid #27272a;
+        border-radius: 0.75rem;
+      }
+      #transportControls {
+        flex-wrap: wrap;
+        row-gap: 0.25rem;
+      }
+      #frameReadout {
+        flex-basis: 100%;
+        text-align: center;
+        padding-left: 0;
+      }
+      #toolsPanel > div:first-child {
+        flex-wrap: wrap;
+        row-gap: 0.25rem;
+      }
+      #rightPane {
+        grid-area: tools;
+        max-height: none;
+        min-height: 0;
         padding-right: 0.125rem;
       }
+    }
+
+    /* Expanded mode: video fills the screen; tools, note input and transport float over it */
+    body.panel-collapsed {
+      display: flex !important;
+      padding: 0 !important;
+    }
+    body.panel-collapsed #appMain {
+      display: flex !important;
+      padding: 0;
+    }
+    body.panel-collapsed #leftPane {
+      display: flex !important;
+      border: 0;
+      border-radius: 0;
+    }
+    body.panel-collapsed #stageWrapper {
+      border: 0;
+      border-radius: 0;
+    }
+    body.panel-collapsed #appHeader {
+      position: fixed;
+      top: 0.375rem;
+      right: 0.375rem;
+      z-index: 40;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      backdrop-filter: none;
+    }
+    body.panel-collapsed #headerBrand,
+    body.panel-collapsed .collapse-hide,
+    body.panel-collapsed #notesPanel,
+    body.panel-collapsed #noteHeaderRow,
+    body.panel-collapsed .tool-label,
+    body.panel-collapsed .save-label {
+      display: none !important;
+    }
+    body.panel-collapsed #transportBar {
+      position: fixed;
+      left: 50%;
+      bottom: 0.375rem;
+      transform: translateX(-50%);
+      width: min(560px, calc(100% - 0.75rem));
+      z-index: 30;
+      background: rgba(18, 18, 21, 0.82);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(63, 63, 70, 0.8);
+      border-radius: 0.75rem;
+    }
+    body.panel-collapsed #rightPane {
+      position: fixed;
+      top: 0.375rem;
+      left: 0.375rem;
+      z-index: 30;
+      width: 210px;
+      max-height: calc(100dvh - 6rem);
+      padding: 0;
+      overflow-y: auto;
+    }
+    body.panel-collapsed #rightPane > section {
+      background: rgba(18, 18, 21, 0.82);
+      backdrop-filter: blur(6px);
+      padding: 0.375rem;
+    }
+    body.panel-collapsed #rightPane > * + * {
+      margin-top: 0.375rem;
+    }
+    body.panel-collapsed .tool-btn {
+      padding: 0.375rem 0.5rem;
+    }
+    body.panel-collapsed #commentInput {
+      height: 2rem;
+      padding-top: 0.375rem;
+      padding-bottom: 0.375rem;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    body.panel-collapsed #frameReadout {
+      display: none;
+    }
+    body.panel-collapsed #notePanel {
+      display: flex;
+      align-items: stretch;
+      gap: 0.375rem;
+    }
+    body.panel-collapsed #notePanel > * {
+      margin-top: 0 !important;
+    }
+    body.panel-collapsed #saveNoteBtn {
+      width: auto;
+      flex-shrink: 0;
+      padding: 0 0.625rem;
+    }
+    body.panel-collapsed #timecodeBadge {
+      top: 2.75rem;
+      left: auto;
+      right: 0.375rem;
     }
   </style>
 </head>
 <body class="bg-zinc-950 text-zinc-100 font-sans h-[100dvh] flex flex-col overflow-hidden selection:bg-indigo-500 selection:text-white">
 
   <!-- Ultra-Compact Single-Row Top Header -->
-  <header class="shrink-0 z-30 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80 px-2.5 py-1.5">
-    <div class="w-full flex items-center justify-between gap-1.5">
-      <div class="flex items-center gap-2 min-w-0">
+  <header id="appHeader" class="shrink-0 z-30 bg-zinc-950/95 backdrop-blur-md border-b border-zinc-800/80 px-2.5 py-1.5">
+    <div id="headerRow" class="w-full flex items-center justify-between gap-1.5">
+      <div id="headerBrand" class="flex items-center gap-2 min-w-0">
         <div class="w-6 h-6 shrink-0 rounded-lg bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
           <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="4" width="20" height="16" rx="2"/>
@@ -184,7 +326,7 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-1 shrink-0">
+      <div id="headerActions" class="flex items-center gap-1 shrink-0">
         <!-- Collapsible Panel Toggle (Tools / Expand) -->
         <button id="togglePanelBtn" type="button" class="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-medium rounded-lg px-2 py-1.5 text-zinc-200 flex items-center gap-1 transition active:scale-95" title="Hide/show tools panel for fullscreen video">
           <svg id="togglePanelIcon" class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -194,7 +336,7 @@
         </button>
 
         <!-- Sessions Button -->
-        <button id="sessionsBtn" type="button" class="bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-medium rounded-lg px-2 py-1.5 text-zinc-200 flex items-center gap-1 transition active:scale-95">
+        <button id="sessionsBtn" type="button" title="Sessions" class="collapse-hide bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-medium rounded-lg px-2 py-1.5 text-zinc-200 flex items-center gap-1 transition active:scale-95">
           <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
           </svg>
@@ -203,7 +345,7 @@
 
         <!-- FPS Selector -->
         <label class="sr-only" for="fpsSelect">FPS</label>
-        <div class="flex items-center gap-1">
+        <div class="collapse-hide flex items-center gap-1">
           <select id="fpsSelect" class="bg-zinc-900 border border-zinc-700 text-[11px] font-mono font-medium rounded-lg px-1.5 py-1.5 text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="auto">Auto</option>
             <option value="23.976">23.976</option>
@@ -220,7 +362,7 @@
         </div>
 
         <!-- Load Local Video Button -->
-        <button type="button" data-file-picker="videoFileInput" class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400">
+        <button type="button" data-file-picker="videoFileInput" class="collapse-hide cursor-pointer bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
           </svg>
@@ -277,13 +419,13 @@
       </div>
 
       <!-- Ultra-Compact Single-Row Scrub Bar & Transport Controls -->
-      <div class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border-t border-zinc-800/80 space-y-1">
+      <div id="transportBar" class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border-t border-zinc-800/80 space-y-1">
         <div class="flex items-center gap-2">
           <span id="currentTimecode" class="font-mono text-[11px] text-indigo-400 font-semibold shrink-0">00:00:00:00</span>
           <input id="scrubSlider" type="range" min="0" max="100" step="0.001" value="0" class="scrub-slider flex-1 min-w-0" disabled>
           <span id="durationTimecode" class="font-mono text-[11px] text-zinc-400 shrink-0">00:00:00:00</span>
         </div>
-        <div class="flex items-center justify-between gap-1">
+        <div id="transportControls" class="flex items-center justify-between gap-1">
           <button id="back1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
             -1s
           </button>
@@ -315,27 +457,27 @@
     <!-- Right Pane: Collapsible Drawing Tools, Note Input & Saved Notes -->
     <div id="rightPane" class="space-y-2.5 pb-4">
       <!-- Drawing Tools & Color Bar -->
-      <section class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
+      <section id="toolsPanel" class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
         <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
-          <button data-tool="pen" class="tool-btn active shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-indigo-600 border-indigo-500 text-white">
+          <button data-tool="pen" title="Pen" class="tool-btn active shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-indigo-600 border-indigo-500 text-white">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 112.828 2.828L11.828 15.828a2 2 0 01-1.414.586H7v-3.414a2 2 0 01.586-1.414z"/></svg>
-            Pen
+            <span class="tool-label">Pen</span>
           </button>
-          <button data-tool="arrow" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+          <button data-tool="arrow" title="Arrow" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 7L7 17M17 7h-6m6 0v6"/></svg>
-            Arrow
+            <span class="tool-label">Arrow</span>
           </button>
-          <button data-tool="rect" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+          <button data-tool="rect" title="Box" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
-            Box
+            <span class="tool-label">Box</span>
           </button>
-          <button data-tool="circle" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+          <button data-tool="circle" title="Circle" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>
-            Circle
+            <span class="tool-label">Circle</span>
           </button>
-          <button data-tool="text" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
+          <button data-tool="text" title="Text" class="tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M12 6v12m-4 0h8"/></svg>
-            Text
+            <span class="tool-label">Text</span>
           </button>
         </div>
 
@@ -375,20 +517,20 @@
       </section>
 
       <!-- Comment Input & Save Frame Note -->
-      <section class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
-        <div class="flex items-center justify-between">
+      <section id="notePanel" class="bg-zinc-900 rounded-xl border border-zinc-800 p-2.5 space-y-2">
+        <div id="noteHeaderRow" class="flex items-center justify-between">
           <label for="commentInput" class="text-[11px] font-semibold text-zinc-300">Note for Frame</label>
           <span id="noteTargetStamp" class="font-mono text-[10px] text-indigo-400">00:00:00:00 • F0</span>
         </div>
         <textarea id="commentInput" rows="2" placeholder="Describe the edit, fix, or feedback..." class="w-full bg-zinc-950 border border-zinc-700/90 rounded-lg px-2.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
-        <button id="saveNoteBtn" type="button" disabled class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 active:scale-[0.99] transition text-white font-semibold text-xs py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/20">
+        <button id="saveNoteBtn" type="button" title="Save Frame Note" disabled class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 active:scale-[0.99] transition text-white font-semibold text-xs py-2 rounded-lg flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/20">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-          <span>Save Frame Note</span>
+          <span class="save-label">Save Frame Note</span>
         </button>
       </section>
 
       <!-- Review List & Export Package -->
-      <section class="space-y-2">
+      <section id="notesPanel" class="space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
           <h2 class="text-xs font-bold text-zinc-100 flex items-center gap-1.5">
             Notes
