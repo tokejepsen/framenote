@@ -293,6 +293,7 @@ const el = {
   cancelTextBtn: document.getElementById('cancelTextBtn'),
   commentInput: document.getElementById('commentInput'),
   saveNoteBtn: document.getElementById('saveNoteBtn'),
+  noteToggleBtn: document.getElementById('noteToggleBtn'),
   noteCountBadge: document.getElementById('noteCountBadge'),
   emptyNotesMsg: document.getElementById('emptyNotesMsg'),
   notesList: document.getElementById('notesList'),
@@ -444,8 +445,14 @@ function exitFullscreen() {
   } catch (_) { /* ignore */ }
 }
 
+function setNoteOpen(open) {
+  document.body.classList.toggle('note-open', open);
+  if (el.noteToggleBtn) el.noteToggleBtn.setAttribute('aria-pressed', String(open));
+}
+
 function setPanelCollapsed(collapsed) {
   document.body.classList.toggle('panel-collapsed', collapsed);
+  if (!collapsed) setNoteOpen(false);
   if (el.togglePanelLabel) {
     el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
   }
@@ -467,6 +474,15 @@ if (el.togglePanelBtn) {
     setPanelCollapsed(collapsed);
     if (collapsed) enterFullscreen();
     else if (getFullscreenElement()) exitFullscreen();
+  });
+}
+
+// Landscape Expand rail: reveal the floating note input on demand
+if (el.noteToggleBtn) {
+  el.noteToggleBtn.addEventListener('click', () => {
+    const open = !document.body.classList.contains('note-open');
+    setNoteOpen(open);
+    if (open) el.commentInput.focus();
   });
 }
 
@@ -1311,6 +1327,7 @@ el.saveNoteBtn.addEventListener('click', () => {
 
   state.notes.sort((a, b) => a.timestamp - b.timestamp);
   el.commentInput.value = '';
+  setNoteOpen(false);
   clearStrokes();
   renderNotes();
   persistCurrentSession();
