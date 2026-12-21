@@ -34,8 +34,10 @@ const state = {
  * IndexedDB Storage Layer (avoids 5MB localStorage limit for PNG frame snapshots)
  */
 const DB_NAME = 'FrameNoteDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'sessions';
+const MEDIA_STORE = 'media';
+const LAST_VIDEO_KEY = 'lastVideo';
 let dbPromise = null;
 
 function openDB() {
@@ -46,6 +48,9 @@ function openDB() {
       const db = e.target.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+        db.createObjectStore(MEDIA_STORE);
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -83,6 +88,44 @@ async function dbDeleteSession(id) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// Keeps only the most recently loaded video so it can be restored after a page refresh
+async function dbPutLastVideo(file) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readwrite');
+    tx.objectStore(MEDIA_STORE).put({
+      blob: file,
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      lastModified: file.lastModified || Date.now()
+    }, LAST_VIDEO_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function dbGetLastVideo() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readonly');
+    const req = tx.objectStore(MEDIA_STORE).get(LAST_VIDEO_KEY);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbDeleteLastVideo() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(MEDIA_STORE, 'readwrite');
+    tx.objectStore(MEDIA_STORE).delete(LAST_VIDEO_KEY);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -188,7 +231,6 @@ async function persistCurrentSession() {
     };
     await dbPutSession(sessionObj);
     if (state.sessionId === sessionObj.id) {
-      localStorage.setItem('framenote_last_session_id', sessionObj.id);
       setSaveStatus('Saved locally', false);
     }
   } catch (err) {
@@ -673,8 +715,12 @@ async function detectAutoFps(token) {
   showToast(`FPS set to ${detected} (auto-detected)`);
 }
 
-function loadLocalVideoFile(file) {
+function loadLocalVideoFile(file, { remember = true } = {}) {
   if (!file) return;
+  if (remember) {
+    navigator.storage?.persist?.().catch(() => {});
+    dbPutLastVideo(file).catch(err => console.warn('Could not store video for restore after refresh:', err));
+  }
   resetMedia();
   const token = videoLoadToken;
   let metadataHandled = false;
@@ -1416,7 +1462,7 @@ el.exportPdfBtn.addEventListener('click', () => {
 });
 
 /**
- * Sessions Manager UI & Auto-Restore on Launch
+ * Sessions Manager UI
  */
 function loadSessionIntoState(session, options = {}) {
   if (!options.preserveVideoLink) resetMedia();
@@ -1445,7 +1491,6 @@ function loadSessionIntoState(session, options = {}) {
   updateVideoLinkUI();
   renderNotes();
   updateTimeReadouts();
-  localStorage.setItem('framenote_last_session_id', session.id);
 }
 
 async function renderSessionsList() {
@@ -1524,7 +1569,17 @@ async function renderSessionsList() {
   el.sessionsList.querySelectorAll('[data-del-sess]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.delSess;
+      const deleted = sessions.find(s => s.id === id);
       await dbDeleteSession(id);
+      try {
+        const lastVideo = await dbGetLastVideo();
+        if (lastVideo && deleted &&
+            computeNameSizeKey(lastVideo.name, lastVideo.size) === computeNameSizeKey(deleted.videoFileName, deleted.videoSize)) {
+          await dbDeleteLastVideo();
+        }
+      } catch (err) {
+        console.error('Failed to clear stored video:', err);
+      }
       if (id === state.sessionId) {
         state.sessionId = generateId();
         state.notes = [];
@@ -1637,22 +1692,16 @@ el.importJsonInput.addEventListener('change', async (e) => {
   }
 });
 
-// Auto-restore most recent session on startup
-(async function initStorage() {
+// Restore the most recently loaded video on startup; its notes are restored via session matching
+state.sessionId = generateId();
+(async function restoreLastVideo() {
   const token = videoLoadToken;
   try {
-    const sessions = await dbGetAllSessions();
-    if (token !== videoLoadToken) return;
-    if (sessions.length > 0) {
-      const lastId = localStorage.getItem('framenote_last_session_id');
-      const match = sessions.find(s => s.id === lastId) || sessions[0];
-      loadSessionIntoState(match);
-      showToast(`Resumed "${match.videoName}" (${match.notes.length} notes)`);
-    } else {
-      state.sessionId = generateId();
-    }
+    const rec = await dbGetLastVideo();
+    if (!rec || !rec.blob || token !== videoLoadToken) return;
+    const file = new File([rec.blob], rec.name, { type: rec.type || rec.blob.type, lastModified: rec.lastModified });
+    loadLocalVideoFile(file, { remember: false });
   } catch (err) {
-    console.error('IndexedDB init error:', err);
-    setSaveStatus('Offline only', false);
+    console.error('Could not restore last video:', err);
   }
 })();
