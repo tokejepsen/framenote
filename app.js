@@ -421,25 +421,63 @@ window.addEventListener('orientationchange', () => {
   }, 320);
 });
 
-// Collapsible Tools / Expand Toggle for near-fullscreen video
+// Collapsible Tools / Expand Toggle for near-fullscreen video.
+// Expand also requests browser fullscreen (where supported) to hide the address bar.
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function enterFullscreen() {
+  const root = document.documentElement;
+  try {
+    if (root.requestFullscreen) {
+      return root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    }
+    if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+  } catch (_) { /* fullscreen unsupported (e.g. iPhone Safari) */ }
+}
+
+function exitFullscreen() {
+  try {
+    if (document.exitFullscreen) return document.exitFullscreen().catch(() => {});
+    if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } catch (_) { /* ignore */ }
+}
+
+function setPanelCollapsed(collapsed) {
+  document.body.classList.toggle('panel-collapsed', collapsed);
+  if (el.togglePanelLabel) {
+    el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
+  }
+  el.togglePanelBtn.classList.toggle('bg-indigo-600', collapsed);
+  el.togglePanelBtn.classList.toggle('border-indigo-500', collapsed);
+  el.togglePanelBtn.classList.toggle('text-white', collapsed);
+  // Re-sync drawing overlay after layout reflow
+  requestAnimationFrame(() => {
+    if (state.mediaLoaded) syncCanvasSize();
+  });
+  setTimeout(() => {
+    if (state.mediaLoaded) syncCanvasSize();
+  }, 120);
+}
+
 if (el.togglePanelBtn) {
   el.togglePanelBtn.addEventListener('click', () => {
-    const collapsed = document.body.classList.toggle('panel-collapsed');
-    if (el.togglePanelLabel) {
-      el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
-    }
-    el.togglePanelBtn.classList.toggle('bg-indigo-600', collapsed);
-    el.togglePanelBtn.classList.toggle('border-indigo-500', collapsed);
-    el.togglePanelBtn.classList.toggle('text-white', collapsed);
-    // Re-sync drawing overlay after layout reflow
-    requestAnimationFrame(() => {
-      if (state.mediaLoaded) syncCanvasSize();
-    });
-    setTimeout(() => {
-      if (state.mediaLoaded) syncCanvasSize();
-    }, 120);
+    const collapsed = !document.body.classList.contains('panel-collapsed');
+    setPanelCollapsed(collapsed);
+    if (collapsed) enterFullscreen();
+    else if (getFullscreenElement()) exitFullscreen();
   });
 }
+
+// Leaving fullscreen via Back/Esc/system gesture also leaves Expand mode
+['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+  document.addEventListener(evt, () => {
+    if (!getFullscreenElement() && document.body.classList.contains('panel-collapsed')) {
+      setPanelCollapsed(false);
+    }
+  });
+});
 
 const STANDARD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 
