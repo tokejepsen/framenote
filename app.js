@@ -268,6 +268,12 @@ const el = {
   timecodeBadge: document.getElementById('timecodeBadge'),
   overlayTimecode: document.getElementById('overlayTimecode'),
   overlayFrame: document.getElementById('overlayFrame'),
+  railFrame: document.getElementById('railFrame'),
+  stageWrapper: document.getElementById('stageWrapper'),
+  rightPane: document.getElementById('rightPane'),
+  appHeader: document.getElementById('appHeader'),
+  colorSwatches: document.getElementById('colorSwatches'),
+  transportControls: document.getElementById('transportControls'),
   currentTimecode: document.getElementById('currentTimecode'),
   frameReadout: document.getElementById('frameReadout'),
   durationTimecode: document.getElementById('durationTimecode'),
@@ -293,6 +299,7 @@ const el = {
   cancelTextBtn: document.getElementById('cancelTextBtn'),
   commentInput: document.getElementById('commentInput'),
   saveNoteBtn: document.getElementById('saveNoteBtn'),
+  noteToggleBtn: document.getElementById('noteToggleBtn'),
   noteCountBadge: document.getElementById('noteCountBadge'),
   emptyNotesMsg: document.getElementById('emptyNotesMsg'),
   notesList: document.getElementById('notesList'),
@@ -359,7 +366,37 @@ function enableControls(enabled) {
   el.saveNoteBtn.disabled = disabled;
 }
 
+// Landscape Expand rails: widen them into whatever side space the video can't use
+// (height-limited media leaves pillarbox margins), so buttons are as large as possible.
+const RAIL_MIN = 44;
+const RAIL_MAX = 96;
+const RAIL_GUT = 4;
+
+function getMediaAspect() {
+  if (state.isDemoMode && el.demoBgCanvas.width && el.demoBgCanvas.height) {
+    return el.demoBgCanvas.width / el.demoBgCanvas.height;
+  }
+  if (el.videoEl.videoWidth && el.videoEl.videoHeight) {
+    return el.videoEl.videoWidth / el.videoEl.videoHeight;
+  }
+  return 16 / 9;
+}
+
+function updateRailSize() {
+  if (!isRailLayout()) {
+    document.body.style.removeProperty('--rail');
+    return;
+  }
+  const stageH = el.stageWrapper.clientHeight || window.innerHeight;
+  const insetL = Math.max(0, parseFloat(getComputedStyle(el.rightPane).left) - RAIL_GUT) || 0;
+  const insetR = Math.max(0, parseFloat(getComputedStyle(el.appHeader).right) - RAIL_GUT) || 0;
+  const spare = window.innerWidth - insetL - insetR - stageH * getMediaAspect();
+  const rail = Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.floor(spare / 2 - RAIL_GUT * 2)));
+  document.body.style.setProperty('--rail', `${rail}px`);
+}
+
 function syncCanvasSize() {
+  updateRailSize();
   const target = state.isDemoMode ? el.demoBgCanvas : el.videoEl;
   if (!target || target.classList.contains('hidden')) return;
   const rect = target.getBoundingClientRect();
@@ -399,6 +436,7 @@ function updateTimeReadouts() {
   el.frameReadout.textContent = `Frame ${frame} / ${totalFrames}`;
   el.overlayTimecode.textContent = tc;
   el.overlayFrame.textContent = `F${frame}`;
+  el.railFrame.textContent = `F${frame}`;
   el.noteTargetStamp.textContent = `${tc} • F${frame}`;
   if (Number.isFinite(cur) && !el.scrubSlider.matches(':active')) {
     el.scrubSlider.value = cur;
@@ -410,6 +448,7 @@ function updateTimeReadouts() {
 
 window.addEventListener('resize', () => {
   if (state.mediaLoaded) syncCanvasSize();
+  else updateRailSize();
 });
 
 window.addEventListener('orientationchange', () => {
@@ -421,25 +460,118 @@ window.addEventListener('orientationchange', () => {
   }, 320);
 });
 
-// Collapsible Tools / Expand Toggle for near-fullscreen video
+// Collapsible Tools / Expand Toggle for near-fullscreen video.
+// Expand also requests browser fullscreen (where supported) to hide the address bar.
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function enterFullscreen() {
+  const root = document.documentElement;
+  try {
+    if (root.requestFullscreen) {
+      return root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    }
+    if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+  } catch (_) { /* fullscreen unsupported (e.g. iPhone Safari) */ }
+}
+
+function exitFullscreen() {
+  try {
+    if (document.exitFullscreen) return document.exitFullscreen().catch(() => {});
+    if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  } catch (_) { /* ignore */ }
+}
+
+function setNoteOpen(open) {
+  document.body.classList.toggle('note-open', open);
+  if (el.noteToggleBtn) el.noteToggleBtn.setAttribute('aria-pressed', String(open));
+}
+
+// Landscape Expand overlay scrubber: fully visible after interaction, fades to a thin line when idle
+const SCRUB_IDLE_MS = 2500;
+let scrubIdleTimer = null;
+
+function setScrubIdle() {
+  clearTimeout(scrubIdleTimer);
+  document.body.classList.add('scrub-idle');
+}
+
+function wakeScrubber() {
+  document.body.classList.remove('scrub-idle');
+  clearTimeout(scrubIdleTimer);
+  scrubIdleTimer = setTimeout(() => {
+    if (!el.scrubSlider.matches(':active')) setScrubIdle();
+    else wakeScrubber();
+  }, SCRUB_IDLE_MS);
+}
+
+el.transportControls.addEventListener('click', wakeScrubber);
+['pointerdown', 'input'].forEach(evt => el.scrubSlider.addEventListener(evt, wakeScrubber));
+el.drawCanvas.addEventListener('pointerdown', setScrubIdle);
+
+function isRailLayout() {
+  return document.body.classList.contains('panel-collapsed') &&
+    window.matchMedia('(orientation: landscape)').matches;
+}
+
+// Rail colour picker: tapping the active swatch opens the palette, picking a colour closes it
+el.colorSwatches.addEventListener('click', (e) => {
+  if (!e.target.closest('.color-btn')) return;
+  if (!isRailLayout()) return;
+  document.body.classList.toggle('colors-open');
+});
+
+function setPanelCollapsed(collapsed) {
+  document.body.classList.toggle('panel-collapsed', collapsed);
+  if (!collapsed) {
+    setNoteOpen(false);
+    document.body.classList.remove('colors-open');
+  } else {
+    wakeScrubber();
+  }
+  updateRailSize();
+  if (el.togglePanelLabel) {
+    el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
+  }
+  el.togglePanelBtn.classList.toggle('bg-indigo-600', collapsed);
+  el.togglePanelBtn.classList.toggle('border-indigo-500', collapsed);
+  el.togglePanelBtn.classList.toggle('text-white', collapsed);
+  // Re-sync drawing overlay after layout reflow
+  requestAnimationFrame(() => {
+    if (state.mediaLoaded) syncCanvasSize();
+  });
+  setTimeout(() => {
+    if (state.mediaLoaded) syncCanvasSize();
+  }, 120);
+}
+
 if (el.togglePanelBtn) {
   el.togglePanelBtn.addEventListener('click', () => {
-    const collapsed = document.body.classList.toggle('panel-collapsed');
-    if (el.togglePanelLabel) {
-      el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
-    }
-    el.togglePanelBtn.classList.toggle('bg-indigo-600', collapsed);
-    el.togglePanelBtn.classList.toggle('border-indigo-500', collapsed);
-    el.togglePanelBtn.classList.toggle('text-white', collapsed);
-    // Re-sync drawing overlay after layout reflow
-    requestAnimationFrame(() => {
-      if (state.mediaLoaded) syncCanvasSize();
-    });
-    setTimeout(() => {
-      if (state.mediaLoaded) syncCanvasSize();
-    }, 120);
+    const collapsed = !document.body.classList.contains('panel-collapsed');
+    setPanelCollapsed(collapsed);
+    if (collapsed) enterFullscreen();
+    else if (getFullscreenElement()) exitFullscreen();
   });
 }
+
+// Landscape Expand rail: reveal the floating note input on demand
+if (el.noteToggleBtn) {
+  el.noteToggleBtn.addEventListener('click', () => {
+    const open = !document.body.classList.contains('note-open');
+    setNoteOpen(open);
+    if (open) el.commentInput.focus();
+  });
+}
+
+// Leaving fullscreen via Back/Esc/system gesture also leaves Expand mode
+['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+  document.addEventListener(evt, () => {
+    if (!getFullscreenElement() && document.body.classList.contains('panel-collapsed')) {
+      setPanelCollapsed(false);
+    }
+  });
+});
 
 const STANDARD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 
@@ -1034,9 +1166,9 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     state.tool = btn.dataset.tool;
     document.querySelectorAll('.tool-btn').forEach(b => {
-      b.className = 'tool-btn shrink-0 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition bg-zinc-800 border-zinc-700 text-zinc-300';
+      b.className = 'tool-btn shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-zinc-800 border-zinc-700 text-zinc-300';
     });
-    btn.className = 'tool-btn active shrink-0 px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition bg-indigo-600 border-indigo-500 text-white';
+    btn.className = 'tool-btn active shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 border transition bg-indigo-600 border-indigo-500 text-white';
     el.textPromptBar.classList.add('hidden');
   });
 });
@@ -1273,6 +1405,7 @@ el.saveNoteBtn.addEventListener('click', () => {
 
   state.notes.sort((a, b) => a.timestamp - b.timestamp);
   el.commentInput.value = '';
+  setNoteOpen(false);
   clearStrokes();
   renderNotes();
   persistCurrentSession();
