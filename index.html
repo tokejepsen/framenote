@@ -308,13 +308,13 @@
       right: calc(0.375rem + env(safe-area-inset-right));
     }
 
-    /* Landscape Expand: tools live in side rails + a thin scrub strip, so nothing covers the video.
-       The stage is shrunk with margins (not padding) so the centered draw canvas stays aligned. */
+    /* Landscape Expand: single-column side rails hold the tools so the video gets the full height.
+       The stage is shrunk with margins (not padding) so the centered draw canvas stays aligned.
+       The scrubber overlays the bottom of the video and fades to a thin line when idle. */
     @media (orientation: landscape) {
       body.panel-collapsed {
-        --rail: 76px;
+        --rail: 44px;
         --gut: 4px;
-        --scrub: 1.75rem;
         background: #000;
       }
       body.panel-collapsed #stageWrapper {
@@ -322,10 +322,13 @@
         margin:
           0
           calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-right))
-          calc(var(--scrub) + env(safe-area-inset-bottom))
+          0
           calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-left));
       }
-      body.panel-collapsed #timecodeBadge {
+      body.panel-collapsed #timecodeBadge,
+      body.panel-collapsed #frameReadout,
+      body.panel-collapsed #togglePanelLabel,
+      body.panel-collapsed #playPauseLabel {
         display: none !important;
       }
 
@@ -336,6 +339,7 @@
         left: calc(var(--gut) + env(safe-area-inset-left));
         width: var(--rail);
         max-height: none;
+        overflow: visible;
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -345,8 +349,8 @@
         padding: 0.25rem;
       }
       body.panel-collapsed #toolsPanel > div:first-child {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        flex-direction: column;
+        align-items: stretch;
         gap: 0.25rem;
         overflow: visible;
       }
@@ -357,22 +361,47 @@
       body.panel-collapsed #toolsPanel > div:nth-child(2) {
         flex-direction: column;
         align-items: stretch;
-        gap: 0.375rem;
-      }
-      body.panel-collapsed #toolsPanel > div:nth-child(2) > div:first-child {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        justify-items: center;
         gap: 0.25rem;
+      }
+      /* Colors: only the active swatch shows; tapping it pops the palette out over the video */
+      body.panel-collapsed #colorSwatches {
+        align-self: center;
+        position: relative;
+        z-index: 40;
+        padding: 0.25rem;
+        border-radius: 0.75rem;
+      }
+      body.panel-collapsed:not(.colors-open) .color-btn:not(.ring-2) {
+        display: none;
+      }
+      body.panel-collapsed.colors-open #colorSwatches {
+        align-self: flex-start;
+        width: max-content;
+        background: rgba(18, 18, 21, 0.95);
+        border: 1px solid rgba(63, 63, 70, 0.8);
+        gap: 0.5rem;
       }
       body.panel-collapsed .color-btn {
         width: 1.375rem;
         height: 1.375rem;
       }
-      body.panel-collapsed #toolsPanel > div:nth-child(2) > div:last-child {
+      body.panel-collapsed #strokeActions {
         flex-direction: column;
         align-items: stretch;
         gap: 0.25rem;
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+      }
+      body.panel-collapsed #strokeActions > * {
+        font-size: 10px;
+        padding: 0.375rem 0;
+        text-align: center;
+        text-align-last: center;
+      }
+      body.panel-collapsed #strokeWidthSelect {
+        appearance: none;
+        -webkit-appearance: none;
       }
       body.panel-collapsed #textPromptBar {
         position: fixed;
@@ -387,7 +416,7 @@
         border-radius: 0.75rem;
       }
 
-      /* Right rail: exit toggle (top), transport (middle), note + save (bottom) */
+      /* Right rail: exit toggle (top), frame + transport (middle), note + save (bottom) */
       body.panel-collapsed #appHeader {
         top: calc(var(--gut) + env(safe-area-inset-top));
         right: calc(var(--gut) + env(safe-area-inset-right));
@@ -401,14 +430,6 @@
       body.panel-collapsed #transportBar {
         display: contents;
       }
-      body.panel-collapsed #transportBar > div:first-child {
-        position: fixed;
-        z-index: 30;
-        left: calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-left));
-        right: calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-right));
-        bottom: env(safe-area-inset-bottom);
-        height: var(--scrub);
-      }
       body.panel-collapsed #transportControls {
         position: fixed;
         z-index: 30;
@@ -416,8 +437,8 @@
         top: 50%;
         transform: translateY(-50%);
         width: var(--rail);
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        flex-direction: column;
+        align-items: stretch;
         gap: 0.25rem;
         padding: 0.25rem;
         background: rgba(18, 18, 21, 0.82);
@@ -425,24 +446,23 @@
         border-radius: 0.75rem;
       }
       body.panel-collapsed #transportControls > button {
-        padding-left: 0;
-        padding-right: 0;
+        flex: none;
+        padding: 0.375rem 0;
         justify-content: center;
+        gap: 0;
+        font-size: 10px;
+        letter-spacing: -0.02em;
       }
-      body.panel-collapsed #back1sBtn { order: 1; }
-      body.panel-collapsed #fwd1sBtn { order: 2; }
-      body.panel-collapsed #prevFrameBtn { order: 3; }
-      body.panel-collapsed #nextFrameBtn { order: 4; }
-      body.panel-collapsed #playPauseBtn { order: 5; grid-column: span 2; }
-      body.panel-collapsed #muteBtn { order: 6; grid-column: span 2; }
-      body.panel-collapsed #frameReadout {
-        order: 7;
-        grid-column: span 2;
+      body.panel-collapsed #transportControls > button > svg {
+        width: 0.75rem;
+        height: 0.75rem;
+      }
+      body.panel-collapsed #playPauseBtn svg {
+        width: 1rem;
+        height: 1rem;
+      }
+      body.panel-collapsed #railFrame {
         display: block !important;
-        font-size: 9px;
-        line-height: 1.2;
-        text-align: center;
-        padding: 0;
         overflow-wrap: anywhere;
       }
       body.panel-collapsed #notePanel {
@@ -450,8 +470,7 @@
         right: calc(var(--gut) + env(safe-area-inset-right));
         bottom: calc(var(--gut) + env(safe-area-inset-bottom));
         width: var(--rail);
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        flex-direction: column;
         gap: 0.25rem;
       }
       body.panel-collapsed #noteToggleBtn {
@@ -464,6 +483,7 @@
         color: #fff;
       }
       body.panel-collapsed #saveNoteBtn {
+        width: 100%;
         height: 2rem;
         padding: 0;
       }
@@ -476,9 +496,46 @@
         z-index: 40;
         left: 50%;
         transform: translateX(-50%);
-        bottom: calc(var(--scrub) + var(--gut) + env(safe-area-inset-bottom));
+        bottom: calc(2.5rem + env(safe-area-inset-bottom));
         width: min(420px, calc(100vw - var(--rail) * 2 - var(--gut) * 6));
         background: rgba(9, 9, 11, 0.92);
+      }
+
+      /* Overlay scrubber on the video's bottom edge; fades to a thin progress line when idle */
+      body.panel-collapsed #scrubRow {
+        position: fixed;
+        z-index: 30;
+        left: calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-left));
+        right: calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-right));
+        bottom: env(safe-area-inset-bottom);
+        height: 2rem;
+        padding: 0 0.625rem;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+        transition: background 0.3s;
+      }
+      body.panel-collapsed #scrubRow > span {
+        transition: opacity 0.3s;
+      }
+      body.panel-collapsed.scrub-idle #scrubRow {
+        background: transparent;
+      }
+      body.panel-collapsed.scrub-idle #scrubRow > span {
+        opacity: 0;
+      }
+      body.panel-collapsed.scrub-idle #scrubSlider {
+        opacity: 0.45;
+      }
+      body.panel-collapsed.scrub-idle #scrubSlider::-webkit-slider-runnable-track {
+        height: 3px;
+      }
+      body.panel-collapsed.scrub-idle #scrubSlider::-webkit-slider-thumb {
+        opacity: 0;
+      }
+      body.panel-collapsed.scrub-idle #scrubSlider::-moz-range-track {
+        height: 3px;
+      }
+      body.panel-collapsed.scrub-idle #scrubSlider::-moz-range-thumb {
+        opacity: 0;
       }
     }
   </style>
@@ -603,12 +660,13 @@
 
       <!-- Ultra-Compact Single-Row Scrub Bar & Transport Controls -->
       <div id="transportBar" class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border-t border-zinc-800/80 space-y-1">
-        <div class="flex items-center gap-2">
+        <div id="scrubRow" class="flex items-center gap-2">
           <span id="currentTimecode" class="font-mono text-[11px] text-indigo-400 font-semibold shrink-0">00:00:00:00</span>
           <input id="scrubSlider" type="range" min="0" max="100" step="0.001" value="0" class="scrub-slider flex-1 min-w-0" disabled>
           <span id="durationTimecode" class="font-mono text-[11px] text-zinc-400 shrink-0">00:00:00:00</span>
         </div>
         <div id="transportControls" class="flex items-center justify-between gap-1">
+          <span id="railFrame" class="hidden font-mono text-[10px] text-indigo-300 text-center">F0</span>
           <button id="back1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
             -1s
           </button>
@@ -667,7 +725,7 @@
         <!-- Colors, Thickness, Undo & Clear -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
           <!-- Color Swatches -->
-          <div class="flex items-center gap-1.5">
+          <div id="colorSwatches" class="flex items-center gap-1.5">
             <button data-color="#ef4444" class="color-btn w-6 h-6 rounded-full bg-red-500 ring-2 ring-white ring-offset-2 ring-offset-zinc-900 transition" title="Red"></button>
             <button data-color="#facc15" class="color-btn w-6 h-6 rounded-full bg-yellow-400 transition" title="Yellow"></button>
             <button data-color="#22c55e" class="color-btn w-6 h-6 rounded-full bg-green-500 transition" title="Green"></button>
@@ -676,7 +734,7 @@
           </div>
 
           <!-- Brush Thickness + Actions -->
-          <div class="flex items-center gap-1.5">
+          <div id="strokeActions" class="flex items-center gap-1.5">
             <select id="strokeWidthSelect" class="bg-zinc-800 border border-zinc-700 text-[11px] rounded-lg px-1.5 py-1 text-zinc-200 focus:outline-none">
               <option value="2">Thin</option>
               <option value="4" selected>Med</option>

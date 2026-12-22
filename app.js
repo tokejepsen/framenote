@@ -268,6 +268,9 @@ const el = {
   timecodeBadge: document.getElementById('timecodeBadge'),
   overlayTimecode: document.getElementById('overlayTimecode'),
   overlayFrame: document.getElementById('overlayFrame'),
+  railFrame: document.getElementById('railFrame'),
+  colorSwatches: document.getElementById('colorSwatches'),
+  transportControls: document.getElementById('transportControls'),
   currentTimecode: document.getElementById('currentTimecode'),
   frameReadout: document.getElementById('frameReadout'),
   durationTimecode: document.getElementById('durationTimecode'),
@@ -400,6 +403,7 @@ function updateTimeReadouts() {
   el.frameReadout.textContent = `Frame ${frame} / ${totalFrames}`;
   el.overlayTimecode.textContent = tc;
   el.overlayFrame.textContent = `F${frame}`;
+  el.railFrame.textContent = `F${frame}`;
   el.noteTargetStamp.textContent = `${tc} • F${frame}`;
   if (Number.isFinite(cur) && !el.scrubSlider.matches(':active')) {
     el.scrubSlider.value = cur;
@@ -450,9 +454,48 @@ function setNoteOpen(open) {
   if (el.noteToggleBtn) el.noteToggleBtn.setAttribute('aria-pressed', String(open));
 }
 
+// Landscape Expand overlay scrubber: fully visible after interaction, fades to a thin line when idle
+const SCRUB_IDLE_MS = 2500;
+let scrubIdleTimer = null;
+
+function setScrubIdle() {
+  clearTimeout(scrubIdleTimer);
+  document.body.classList.add('scrub-idle');
+}
+
+function wakeScrubber() {
+  document.body.classList.remove('scrub-idle');
+  clearTimeout(scrubIdleTimer);
+  scrubIdleTimer = setTimeout(() => {
+    if (!el.scrubSlider.matches(':active')) setScrubIdle();
+    else wakeScrubber();
+  }, SCRUB_IDLE_MS);
+}
+
+el.transportControls.addEventListener('click', wakeScrubber);
+['pointerdown', 'input'].forEach(evt => el.scrubSlider.addEventListener(evt, wakeScrubber));
+el.drawCanvas.addEventListener('pointerdown', setScrubIdle);
+
+function isRailLayout() {
+  return document.body.classList.contains('panel-collapsed') &&
+    window.matchMedia('(orientation: landscape)').matches;
+}
+
+// Rail colour picker: tapping the active swatch opens the palette, picking a colour closes it
+el.colorSwatches.addEventListener('click', (e) => {
+  if (!e.target.closest('.color-btn')) return;
+  if (!isRailLayout()) return;
+  document.body.classList.toggle('colors-open');
+});
+
 function setPanelCollapsed(collapsed) {
   document.body.classList.toggle('panel-collapsed', collapsed);
-  if (!collapsed) setNoteOpen(false);
+  if (!collapsed) {
+    setNoteOpen(false);
+    document.body.classList.remove('colors-open');
+  } else {
+    wakeScrubber();
+  }
   if (el.togglePanelLabel) {
     el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
   }
