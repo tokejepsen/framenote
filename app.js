@@ -269,6 +269,9 @@ const el = {
   overlayTimecode: document.getElementById('overlayTimecode'),
   overlayFrame: document.getElementById('overlayFrame'),
   railFrame: document.getElementById('railFrame'),
+  stageWrapper: document.getElementById('stageWrapper'),
+  rightPane: document.getElementById('rightPane'),
+  appHeader: document.getElementById('appHeader'),
   colorSwatches: document.getElementById('colorSwatches'),
   transportControls: document.getElementById('transportControls'),
   currentTimecode: document.getElementById('currentTimecode'),
@@ -363,7 +366,37 @@ function enableControls(enabled) {
   el.saveNoteBtn.disabled = disabled;
 }
 
+// Landscape Expand rails: widen them into whatever side space the video can't use
+// (height-limited media leaves pillarbox margins), so buttons are as large as possible.
+const RAIL_MIN = 44;
+const RAIL_MAX = 96;
+const RAIL_GUT = 4;
+
+function getMediaAspect() {
+  if (state.isDemoMode && el.demoBgCanvas.width && el.demoBgCanvas.height) {
+    return el.demoBgCanvas.width / el.demoBgCanvas.height;
+  }
+  if (el.videoEl.videoWidth && el.videoEl.videoHeight) {
+    return el.videoEl.videoWidth / el.videoEl.videoHeight;
+  }
+  return 16 / 9;
+}
+
+function updateRailSize() {
+  if (!isRailLayout()) {
+    document.body.style.removeProperty('--rail');
+    return;
+  }
+  const stageH = el.stageWrapper.clientHeight || window.innerHeight;
+  const insetL = Math.max(0, parseFloat(getComputedStyle(el.rightPane).left) - RAIL_GUT) || 0;
+  const insetR = Math.max(0, parseFloat(getComputedStyle(el.appHeader).right) - RAIL_GUT) || 0;
+  const spare = window.innerWidth - insetL - insetR - stageH * getMediaAspect();
+  const rail = Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.floor(spare / 2 - RAIL_GUT * 2)));
+  document.body.style.setProperty('--rail', `${rail}px`);
+}
+
 function syncCanvasSize() {
+  updateRailSize();
   const target = state.isDemoMode ? el.demoBgCanvas : el.videoEl;
   if (!target || target.classList.contains('hidden')) return;
   const rect = target.getBoundingClientRect();
@@ -415,6 +448,7 @@ function updateTimeReadouts() {
 
 window.addEventListener('resize', () => {
   if (state.mediaLoaded) syncCanvasSize();
+  else updateRailSize();
 });
 
 window.addEventListener('orientationchange', () => {
@@ -496,6 +530,7 @@ function setPanelCollapsed(collapsed) {
   } else {
     wakeScrubber();
   }
+  updateRailSize();
   if (el.togglePanelLabel) {
     el.togglePanelLabel.textContent = collapsed ? 'Tools' : 'Expand';
   }

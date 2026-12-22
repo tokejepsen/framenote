@@ -313,8 +313,14 @@
        The scrubber overlays the bottom of the video and fades to a thin line when idle. */
     @media (orientation: landscape) {
       body.panel-collapsed {
+        /* --rail is widened by app.js to fill the side space the video leaves unused */
         --rail: 44px;
         --gut: 4px;
+        --icon: clamp(14px, calc(var(--rail) * 0.32), 24px);
+        --label: clamp(10px, calc(var(--rail) * 0.21), 14px);
+        --swatch: clamp(22px, calc(var(--rail) * 0.5), 32px);
+        /* Right rail has 9 controls; split the usable height evenly (≈100px of gaps/padding/frame label) */
+        --rbtn: clamp(2rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 100px) / 9), 3.5rem);
         background: #000;
       }
       body.panel-collapsed #stageWrapper {
@@ -332,7 +338,7 @@
         display: none !important;
       }
 
-      /* Left rail: drawing tools */
+      /* Left rail: drawing tools. Every control is a flex item sharing the full rail height. */
       body.panel-collapsed #rightPane {
         top: calc(var(--gut) + env(safe-area-inset-top));
         bottom: calc(var(--gut) + env(safe-area-inset-bottom));
@@ -342,33 +348,50 @@
         overflow: visible;
         display: flex;
         flex-direction: column;
-        justify-content: center;
       }
       body.panel-collapsed #rightPane > section {
         backdrop-filter: none;
         padding: 0.25rem;
       }
-      body.panel-collapsed #toolsPanel > div:first-child {
+      body.panel-collapsed #toolsPanel {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
         flex-direction: column;
-        align-items: stretch;
         gap: 0.25rem;
-        overflow: visible;
+      }
+      body.panel-collapsed #toolsPanel > div:first-child,
+      body.panel-collapsed #toolsPanel > div:nth-child(2),
+      body.panel-collapsed #strokeActions {
+        display: contents;
+      }
+      body.panel-collapsed .tool-btn,
+      body.panel-collapsed #colorSwatches,
+      body.panel-collapsed #strokeActions > * {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: 4rem;
+        margin: 0;
       }
       body.panel-collapsed .tool-btn {
         justify-content: center;
-        padding: 0.375rem 0;
+        padding: 0;
       }
-      body.panel-collapsed #toolsPanel > div:nth-child(2) {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0.25rem;
+      body.panel-collapsed .tool-btn svg,
+      body.panel-collapsed #transportControls svg,
+      body.panel-collapsed #headerActions svg,
+      body.panel-collapsed #notePanel svg {
+        width: var(--icon);
+        height: var(--icon);
       }
       /* Colors: only the active swatch shows; tapping it pops the palette out over the video */
       body.panel-collapsed #colorSwatches {
-        align-self: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         position: relative;
         z-index: 40;
-        padding: 0.25rem;
+        padding: 0;
         border-radius: 0.75rem;
       }
       body.panel-collapsed:not(.colors-open) .color-btn:not(.ring-2) {
@@ -377,25 +400,18 @@
       body.panel-collapsed.colors-open #colorSwatches {
         align-self: flex-start;
         width: max-content;
+        padding: 0 0.5rem;
         background: rgba(18, 18, 21, 0.95);
         border: 1px solid rgba(63, 63, 70, 0.8);
-        gap: 0.5rem;
+        gap: 0.625rem;
       }
       body.panel-collapsed .color-btn {
-        width: 1.375rem;
-        height: 1.375rem;
-      }
-      body.panel-collapsed #strokeActions {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0.25rem;
-        width: 100%;
-        max-width: 100%;
-        margin: 0;
+        width: var(--swatch);
+        height: var(--swatch);
       }
       body.panel-collapsed #strokeActions > * {
-        font-size: 10px;
-        padding: 0.375rem 0;
+        font-size: var(--label);
+        padding: 0;
         text-align: center;
         text-align-last: center;
       }
@@ -427,6 +443,10 @@
         width: 100%;
         justify-content: center;
       }
+      body.panel-collapsed #togglePanelBtn {
+        height: var(--rbtn);
+        padding: 0;
+      }
       body.panel-collapsed #transportBar {
         display: contents;
       }
@@ -434,11 +454,12 @@
         position: fixed;
         z-index: 30;
         right: calc(var(--gut) + env(safe-area-inset-right));
-        top: 50%;
-        transform: translateY(-50%);
+        top: calc(var(--gut) * 2 + env(safe-area-inset-top) + var(--rbtn));
+        bottom: calc(var(--gut) * 2 + env(safe-area-inset-bottom) + var(--rbtn) * 2 + 0.75rem + 2px);
         width: var(--rail);
         flex-direction: column;
         align-items: stretch;
+        justify-content: center;
         gap: 0.25rem;
         padding: 0.25rem;
         background: rgba(18, 18, 21, 0.82);
@@ -446,23 +467,25 @@
         border-radius: 0.75rem;
       }
       body.panel-collapsed #transportControls > button {
-        flex: none;
-        padding: 0.375rem 0;
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: 4rem;
+        padding: 0;
         justify-content: center;
         gap: 0;
-        font-size: 10px;
+        font-size: var(--label);
         letter-spacing: -0.02em;
       }
-      body.panel-collapsed #transportControls > button > svg {
-        width: 0.75rem;
-        height: 0.75rem;
-      }
-      body.panel-collapsed #playPauseBtn svg {
-        width: 1rem;
-        height: 1rem;
+      body.panel-collapsed #prevFrameBtn svg,
+      body.panel-collapsed #nextFrameBtn svg {
+        width: calc(var(--icon) * 0.75);
+        height: calc(var(--icon) * 0.75);
       }
       body.panel-collapsed #railFrame {
         display: block !important;
+        flex: none;
+        font-size: var(--label);
+        line-height: 1.2;
         overflow-wrap: anywhere;
       }
       body.panel-collapsed #notePanel {
@@ -475,7 +498,7 @@
       }
       body.panel-collapsed #noteToggleBtn {
         display: flex !important;
-        height: 2rem;
+        height: var(--rbtn);
       }
       body.panel-collapsed.note-open #noteToggleBtn {
         background: #4f46e5;
@@ -484,7 +507,7 @@
       }
       body.panel-collapsed #saveNoteBtn {
         width: 100%;
-        height: 2rem;
+        height: var(--rbtn);
         padding: 0;
       }
       body.panel-collapsed #commentInput {
@@ -496,7 +519,7 @@
         z-index: 40;
         left: 50%;
         transform: translateX(-50%);
-        bottom: calc(2.5rem + env(safe-area-inset-bottom));
+        bottom: calc(2.75rem + env(safe-area-inset-bottom));
         width: min(420px, calc(100vw - var(--rail) * 2 - var(--gut) * 6));
         background: rgba(9, 9, 11, 0.92);
       }
