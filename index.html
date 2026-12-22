@@ -582,7 +582,7 @@
     }
 
     /* Portrait typing: the keyboard overlays the page (VirtualKeyboard API, see app.js), so shrink
-       the layout above it and drop everything except the video, transport and note box. */
+       the layout above it and drop everything except the video and note box (the frame is already chosen). */
     @media (orientation: portrait) and (max-width: 1023px) {
       body.kb-open {
         padding-bottom: var(--kb, 0px) !important;
@@ -592,7 +592,8 @@
       }
       body.note-typing:not(.panel-collapsed) #appHeader,
       body.note-typing:not(.panel-collapsed) #toolsPanel,
-      body.note-typing:not(.panel-collapsed) #notesPanel {
+      body.note-typing:not(.panel-collapsed) #notesPanel,
+      body.note-typing #transportBar {
         display: none;
       }
       body.note-typing:not(.panel-collapsed) #rightPane {
