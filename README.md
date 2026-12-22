@@ -1,6 +1,6 @@
 # framenote
 
-FrameNote is a client-side, mobile-friendly per-frame video review tool: load a local video, step frame-by-frame, draw callouts, save notes, and export PDF/CSV/JSON. All data stays in the browser (IndexedDB); the most recently loaded video is kept locally so it and its notes are restored after a page refresh.
+FrameNote is a client-side, mobile-friendly per-frame video review tool: load a local video, step frame-by-frame (tap the transport buttons, or press and drag across them to jog), draw callouts, save notes, and export PDF/CSV/JSON. All data stays in the browser (IndexedDB); the most recently loaded video is kept locally so it and its notes are restored after a page refresh.
 
 ## Live site
 

@@ -564,6 +564,39 @@ if (el.noteToggleBtn) {
   });
 }
 
+// Portrait note typing: let the on-screen keyboard overlay the page (instead of panning the video
+// out of view) and shrink the layout above it. Landscape keeps the browser's default behaviour.
+const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 1023px)');
+
+function updateNoteTyping() {
+  const vk = navigator.virtualKeyboard;
+  const kb = vk ? Math.round(vk.boundingRect.height) : 0;
+  const active = document.activeElement;
+  const editing = kb > 0 && !!active && active.matches('input, textarea, select, [contenteditable]');
+  const typingNote = editing && active === el.commentInput;
+  document.body.style.setProperty('--kb', `${editing ? kb : 0}px`);
+  const changed = editing !== document.body.classList.contains('kb-open') ||
+    typingNote !== document.body.classList.contains('note-typing');
+  if (!changed) return;
+  document.body.classList.toggle('kb-open', editing);
+  document.body.classList.toggle('note-typing', typingNote);
+  requestAnimationFrame(() => {
+    if (state.mediaLoaded) syncCanvasSize();
+    if (editing) active.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+if ('virtualKeyboard' in navigator) {
+  const syncOverlay = () => {
+    navigator.virtualKeyboard.overlaysContent = portraitQuery.matches;
+  };
+  syncOverlay();
+  portraitQuery.addEventListener('change', syncOverlay);
+  navigator.virtualKeyboard.addEventListener('geometrychange', updateNoteTyping);
+  document.addEventListener('focusin', updateNoteTyping);
+  document.addEventListener('focusout', () => setTimeout(updateNoteTyping, 0));
+}
+
 // Leaving fullscreen via Back/Esc/system gesture also leaves Expand mode
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
   document.addEventListener(evt, () => {
@@ -1110,6 +1143,64 @@ el.prevFrameBtn.addEventListener('click', () => stepFrames(-1));
 el.nextFrameBtn.addEventListener('click', () => stepFrames(1));
 el.back1sBtn.addEventListener('click', () => stepFrames(-Math.round(state.fps)));
 el.fwd1sBtn.addEventListener('click', () => stepFrames(Math.round(state.fps)));
+
+// Jog: press any transport button and drag to step frames (right/down = forward).
+// A plain tap still triggers the button; a drag swallows the trailing click.
+const JOG_PX_PER_FRAME = 10;
+const JOG_THRESHOLD_PX = 6;
+let jog = null;
+let suppressTransportClick = false;
+
+function jogPos(e) {
+  return jog.vertical ? e.clientY : e.clientX;
+}
+
+el.transportControls.addEventListener('pointerdown', (e) => {
+  suppressTransportClick = false;
+  const btn = e.target.closest('button');
+  if (!btn || btn.disabled || !state.mediaLoaded) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // Also keeps focus (and the on-screen keyboard) on the note box while stepping
+  e.preventDefault();
+  const vertical = isRailLayout();
+  jog = { id: e.pointerId, vertical, start: vertical ? e.clientY : e.clientX, applied: 0, active: false };
+});
+
+el.transportControls.addEventListener('pointermove', (e) => {
+  if (!jog || e.pointerId !== jog.id) return;
+  const delta = jogPos(e) - jog.start;
+  if (!jog.active) {
+    if (Math.abs(delta) < JOG_THRESHOLD_PX) return;
+    jog.active = true;
+    el.transportControls.classList.add('jogging');
+    // Capture only once dragging, so plain taps still deliver their click to the button
+    try { el.transportControls.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  }
+  const frames = Math.trunc(delta / JOG_PX_PER_FRAME);
+  if (frames !== jog.applied) {
+    stepFrames(frames - jog.applied);
+    jog.applied = frames;
+  }
+});
+
+function endJog(e) {
+  if (!jog || e.pointerId !== jog.id) return;
+  if (jog.active) {
+    suppressTransportClick = true;
+  }
+  el.transportControls.classList.remove('jogging');
+  jog = null;
+}
+
+el.transportControls.addEventListener('pointerup', endJog);
+el.transportControls.addEventListener('pointercancel', endJog);
+el.transportControls.addEventListener('click', (e) => {
+  if (!suppressTransportClick) return;
+  suppressTransportClick = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+el.transportControls.addEventListener('contextmenu', (e) => e.preventDefault());
 
 el.scrubSlider.addEventListener('input', (e) => {
   if (state.isDemoMode) stopDemoPlayback();
