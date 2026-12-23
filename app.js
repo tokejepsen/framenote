@@ -274,6 +274,7 @@ const el = {
   appHeader: document.getElementById('appHeader'),
   colorSwatches: document.getElementById('colorSwatches'),
   transportControls: document.getElementById('transportControls'),
+  jogBadge: document.getElementById('jogBadge'),
   currentTimecode: document.getElementById('currentTimecode'),
   frameReadout: document.getElementById('frameReadout'),
   durationTimecode: document.getElementById('durationTimecode'),
@@ -364,6 +365,7 @@ function enableControls(enabled) {
   el.fwd1sBtn.disabled = disabled;
   el.muteBtn.disabled = disabled || state.isDemoMode;
   el.saveNoteBtn.disabled = disabled;
+  if (enabled) maybeShowJogHint();
 }
 
 // Landscape Expand rails: widen them into whatever side space the video can't use
@@ -1144,12 +1146,36 @@ el.nextFrameBtn.addEventListener('click', () => stepFrames(1));
 el.back1sBtn.addEventListener('click', () => stepFrames(-Math.round(state.fps)));
 el.fwd1sBtn.addEventListener('click', () => stepFrames(Math.round(state.fps)));
 
-// Jog: press any transport button and drag to step frames (right/down = forward).
-// A plain tap still triggers the button; a drag swallows the trailing click.
-const JOG_PX_PER_FRAME = 10;
+// Jog: press any transport button and drag to step (right/down = forward). Dragging from the
+// ±1s buttons steps whole seconds, anything else steps frames. A plain tap still triggers the
+// button; a drag swallows the trailing click.
+const JOG_PX_PER_STEP = 10;
 const JOG_THRESHOLD_PX = 6;
+const JOG_HINT_KEY = 'framenote.jogHintSeen';
 let jog = null;
 let suppressTransportClick = false;
+let jogBadgeTimer = null;
+
+function hideJogBadge(delayMs) {
+  clearTimeout(jogBadgeTimer);
+  jogBadgeTimer = setTimeout(() => el.jogBadge.classList.add('opacity-0'), delayMs);
+}
+
+function showJogBadge(text, hideAfterMs) {
+  clearTimeout(jogBadgeTimer);
+  el.jogBadge.textContent = text;
+  el.jogBadge.classList.remove('opacity-0');
+  if (hideAfterMs) hideJogBadge(hideAfterMs);
+}
+
+function jogHintSeen() {
+  try { return localStorage.getItem(JOG_HINT_KEY) === '1'; } catch (_) { return true; }
+}
+
+function maybeShowJogHint() {
+  if (jogHintSeen()) return;
+  showJogBadge('Tip: drag across the step buttons to scrub', 5000);
+}
 
 function jogPos(e) {
   return jog.vertical ? e.clientY : e.clientX;
@@ -1163,7 +1189,11 @@ el.transportControls.addEventListener('pointerdown', (e) => {
   // Also keeps focus (and the on-screen keyboard) on the note box while stepping
   e.preventDefault();
   const vertical = isRailLayout();
-  jog = { id: e.pointerId, vertical, start: vertical ? e.clientY : e.clientX, applied: 0, active: false };
+  const seconds = btn === el.back1sBtn || btn === el.fwd1sBtn;
+  jog = {
+    id: e.pointerId, vertical, start: vertical ? e.clientY : e.clientX, applied: 0, active: false,
+    unit: seconds ? 's' : 'F', framesPerStep: seconds ? Math.max(1, Math.round(state.fps)) : 1
+  };
 });
 
 el.transportControls.addEventListener('pointermove', (e) => {
@@ -1173,14 +1203,17 @@ el.transportControls.addEventListener('pointermove', (e) => {
     if (Math.abs(delta) < JOG_THRESHOLD_PX) return;
     jog.active = true;
     el.transportControls.classList.add('jogging');
+    try { localStorage.setItem(JOG_HINT_KEY, '1'); } catch (_) { /* ignore */ }
     // Capture only once dragging, so plain taps still deliver their click to the button
     try { el.transportControls.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   }
-  const frames = Math.trunc(delta / JOG_PX_PER_FRAME);
-  if (frames !== jog.applied) {
-    stepFrames(frames - jog.applied);
-    jog.applied = frames;
+  const steps = Math.trunc(delta / JOG_PX_PER_STEP);
+  if (steps !== jog.applied) {
+    stepFrames((steps - jog.applied) * jog.framesPerStep);
+    jog.applied = steps;
   }
+  const sign = steps > 0 ? '+' : steps < 0 ? '\u2212' : '\u00b1';
+  showJogBadge(`${sign}${Math.abs(steps)}${jog.unit} \u00b7 ${el.currentTimecode.textContent}`);
 });
 
 function endJog(e) {
@@ -1189,6 +1222,7 @@ function endJog(e) {
     suppressTransportClick = true;
   }
   el.transportControls.classList.remove('jogging');
+  if (jog.active) hideJogBadge(700);
   jog = null;
 }
 

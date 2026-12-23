@@ -102,6 +102,23 @@
     #transportControls.jogging > button {
       transform: none;
     }
+    /* Dotted grip under the step buttons hints they can be dragged */
+    .jog-btn {
+      position: relative;
+    }
+    .jog-btn::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 2px;
+      width: 13px;
+      height: 2px;
+      transform: translateX(-50%);
+      background-image: radial-gradient(circle, currentColor 0.9px, transparent 1.1px);
+      background-size: 4px 2px;
+      opacity: 0.5;
+      pointer-events: none;
+    }
     #transportControls.jogging {
       cursor: ew-resize;
     }
@@ -558,6 +575,9 @@
       body.panel-collapsed #scrubRow > span {
         transition: opacity 0.3s;
       }
+      body.panel-collapsed #jogBadge {
+        bottom: 2.5rem;
+      }
       body.panel-collapsed.scrub-idle #scrubRow {
         background: transparent;
       }
@@ -722,6 +742,9 @@
           <span class="text-zinc-500 text-[10px]">•</span>
           <span id="overlayFrame" class="font-mono text-[10px] text-indigo-300">F0</span>
         </div>
+
+        <!-- Jog readout / first-use hint for drag-scrubbing on the step buttons -->
+        <div id="jogBadge" class="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 bg-black/80 border border-white/10 rounded-full px-3 py-1 font-mono text-[11px] font-semibold text-white whitespace-nowrap pointer-events-none opacity-0 transition-opacity duration-200"></div>
       </div>
 
       <!-- Ultra-Compact Single-Row Scrub Bar & Transport Controls -->
@@ -733,10 +756,10 @@
         </div>
         <div id="transportControls" class="flex items-center justify-between gap-1">
           <span id="railFrame" class="hidden font-mono text-[10px] text-indigo-300 text-center">F0</span>
-          <button id="back1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
+          <button id="back1sBtn" type="button" disabled title="Back 1 second · drag to scrub seconds" class="jog-btn px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
             -1s
           </button>
-          <button id="prevFrameBtn" type="button" disabled class="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
+          <button id="prevFrameBtn" type="button" disabled title="Previous frame · drag to scrub frames" class="jog-btn flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
             <span>1F</span>
           </button>
@@ -745,11 +768,11 @@
             <svg id="pauseIcon" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
             <span id="playPauseLabel">Play</span>
           </button>
-          <button id="nextFrameBtn" type="button" disabled class="flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
+          <button id="nextFrameBtn" type="button" disabled title="Next frame · drag to scrub frames" class="jog-btn flex-1 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-white text-[11px] font-semibold py-1.5 rounded-lg border border-zinc-700 flex items-center justify-center gap-0.5">
             <span>1F</span>
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
           </button>
-          <button id="fwd1sBtn" type="button" disabled class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
+          <button id="fwd1sBtn" type="button" disabled title="Forward 1 second · drag to scrub seconds" class="jog-btn px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 font-mono text-[11px] font-medium rounded-lg border border-zinc-700/70">
             +1s
           </button>
           <button id="muteBtn" type="button" disabled aria-pressed="false" aria-label="Mute audio" title="Mute audio" class="px-2 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 disabled:opacity-40 active:scale-95 transition text-zinc-200 rounded-lg border border-zinc-700/70 flex items-center justify-center">
