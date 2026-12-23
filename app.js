@@ -398,6 +398,7 @@ function updateRailSize() {
 }
 
 function syncCanvasSize() {
+  document.body.style.setProperty('--media-ar', getMediaAspect());
   updateRailSize();
   const target = state.isDemoMode ? el.demoBgCanvas : el.videoEl;
   if (!target || target.classList.contains('hidden')) return;

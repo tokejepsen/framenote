@@ -616,9 +616,29 @@
       body.note-typing #transportBar {
         display: none;
       }
+      /* Trim the stage's letterbox to the video's own height and give all the freed space to the note box */
+      body.note-typing:not(.panel-collapsed) #leftPane,
+      body.note-typing:not(.panel-collapsed) #stageWrapper {
+        flex: 0 1 auto;
+      }
+      body.note-typing:not(.panel-collapsed) #stageWrapper {
+        aspect-ratio: var(--media-ar, 16 / 9);
+      }
       body.note-typing:not(.panel-collapsed) #rightPane {
+        flex: 1 0 auto;
+        display: flex;
+        flex-direction: column;
         max-height: none;
         padding-bottom: 0;
+      }
+      body.note-typing:not(.panel-collapsed) #notePanel {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      body.note-typing:not(.panel-collapsed) #commentInput {
+        flex: 1;
+        min-height: 3rem;
       }
       body.panel-collapsed.kb-open #transportBar {
         bottom: calc(var(--kb, 0px) + 0.375rem);
