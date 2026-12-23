@@ -632,11 +632,38 @@
         padding-bottom: 0;
         overflow: visible;
       }
-      /* The textarea fills the whole note panel; the header is dropped (the video badge shows the
-         timecode) and an icon-only Save button sits in the textarea's bottom-right corner */
+      /* Save is an icon-only button in the textarea's bottom-right corner rather than a separate full-width button */
+      body:not(.panel-collapsed) #notePanel {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      body:not(.panel-collapsed) #commentInput,
+      body:not(.panel-collapsed) #saveNoteBtn {
+        grid-area: 2 / 1;
+      }
+      body:not(.panel-collapsed) #commentInput {
+        padding-right: 3rem;
+      }
+      body:not(.panel-collapsed) #saveNoteBtn {
+        width: 2.25rem;
+        height: 2.25rem;
+        align-self: end;
+        justify-self: end;
+        margin: 0.375rem;
+        padding: 0;
+        z-index: 1;
+      }
+      body:not(.panel-collapsed) #saveNoteBtn svg {
+        width: 1.125rem;
+        height: 1.125rem;
+      }
+      body:not(.panel-collapsed) #saveNoteBtn .save-label {
+        display: none;
+      }
+      /* While typing, the textarea fills the whole note panel; the header is dropped (the video badge
+         shows the timecode) */
       body.note-typing:not(.panel-collapsed) #notePanel {
         flex: 1;
-        display: grid;
         grid-template: minmax(3rem, 1fr) / minmax(0, 1fr);
         padding: 0;
         border: 0;
@@ -656,18 +683,10 @@
       body.note-typing:not(.panel-collapsed) #saveNoteBtn {
         width: 2.75rem;
         height: 2.75rem;
-        align-self: end;
-        justify-self: end;
-        margin: 0.375rem;
-        padding: 0;
-        z-index: 1;
       }
       body.note-typing:not(.panel-collapsed) #saveNoteBtn svg {
         width: 1.25rem;
         height: 1.25rem;
-      }
-      body.note-typing:not(.panel-collapsed) #saveNoteBtn .save-label {
-        display: none;
       }
       body.panel-collapsed.kb-open #transportBar {
         bottom: calc(var(--kb, 0px) + 0.375rem);
@@ -931,7 +950,7 @@
 
         <!-- Empty List Message -->
         <div id="emptyNotesMsg" class="bg-zinc-900/60 border border-dashed border-zinc-800 rounded-xl p-4 text-center text-[11px] text-zinc-500">
-          No frame notes saved yet. Pause on a frame, annotate, and tap <span class="text-zinc-300 font-medium">Save Frame Note</span>.
+          No frame notes saved yet. Pause on a frame, annotate, and save a note.
         </div>
         <!-- Saved Notes Container -->
         <div id="notesList" class="space-y-2"></div>

@@ -1121,8 +1121,13 @@ function seekTo(time) {
   updateTimeReadouts();
 }
 
+function blurNoteInput() {
+  if (document.activeElement === el.commentInput) el.commentInput.blur();
+}
+
 el.playPauseBtn.addEventListener('click', () => {
   if (!state.mediaLoaded) return;
+  blurNoteInput();
   if (state.isDemoMode) {
     if (state.demoPlaying) {
       stopDemoPlayback();
@@ -1203,8 +1208,9 @@ el.transportControls.addEventListener('pointerdown', (e) => {
   const btn = e.target.closest('button');
   if (!btn || btn.disabled || !state.mediaLoaded) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  // Also keeps focus (and the on-screen keyboard) on the note box while stepping
+  // Also keeps focus (and the on-screen keyboard) on the note box while stepping; Play leaves the note box
   e.preventDefault();
+  if (btn === el.playPauseBtn) blurNoteInput();
   const vertical = isRailLayout();
   const seconds = btn === el.back1sBtn || btn === el.fwd1sBtn;
   jog = {
@@ -1502,6 +1508,10 @@ el.cancelTextBtn.addEventListener('click', () => {
   el.textPromptBar.classList.add('hidden');
 });
 
+// Keep the note box focused while tapping Save, so the keyboard (and the expanded note layout)
+// stays put until the click lands
+el.saveNoteBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+
 // Save Frame Note (composites video frame + drawing overlay)
 el.saveNoteBtn.addEventListener('click', () => {
   if (!state.mediaLoaded || !state.videoLinked || el.saveNoteBtn.disabled) return;
@@ -1547,6 +1557,7 @@ el.saveNoteBtn.addEventListener('click', () => {
 
   state.notes.sort((a, b) => a.timestamp - b.timestamp);
   el.commentInput.value = '';
+  blurNoteInput();
   setNoteOpen(false);
   clearStrokes();
   renderNotes();
