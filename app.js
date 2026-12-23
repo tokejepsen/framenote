@@ -573,7 +573,12 @@ const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width:
 
 function updateNoteTyping() {
   const vk = navigator.virtualKeyboard;
-  const kb = vk ? Math.round(vk.boundingRect.height) : 0;
+  // Reserve everything from the keyboard's top edge down to the bottom of the 100dvh body; the
+  // reported keyboard height can fall short of that (toolbar, nav bar, dvh vs viewport mismatch).
+  const rect = vk ? vk.boundingRect : null;
+  const kb = rect && rect.height > 0
+    ? Math.max(Math.ceil(rect.height), Math.ceil(document.body.getBoundingClientRect().bottom - rect.top))
+    : 0;
   const active = document.activeElement;
   const editing = kb > 0 && !!active && active.matches('input, textarea, select, [contenteditable]');
   const typingNote = editing && active === el.commentInput;
