@@ -571,13 +571,19 @@ if (el.noteToggleBtn) {
 // out of view) and shrink the layout above it. Landscape keeps the browser's default behaviour.
 const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 1023px)');
 
+// Bottom safe-area inset (e.g. Android's gesture nav bar when Chrome draws edge-to-edge)
+const safeAreaProbe = document.createElement('div');
+safeAreaProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;visibility:hidden;pointer-events:none;height:env(safe-area-inset-bottom, 0px)';
+document.body.appendChild(safeAreaProbe);
+
 function updateNoteTyping() {
   const vk = navigator.virtualKeyboard;
-  // Reserve everything from the keyboard's top edge down to the bottom of the 100dvh body; the
-  // reported keyboard height can fall short of that (toolbar, nav bar, dvh vs viewport mismatch).
+  // Reserve everything from the keyboard's top edge down to the bottom of the 100dvh body. With
+  // viewport-fit=cover the page extends under the nav bar but the keyboard rect doesn't count it.
   const rect = vk ? vk.boundingRect : null;
   const kb = rect && rect.height > 0
-    ? Math.max(Math.ceil(rect.height), Math.ceil(document.body.getBoundingClientRect().bottom - rect.top))
+    ? Math.max(Math.ceil(rect.height), Math.ceil(document.body.getBoundingClientRect().bottom - rect.top)) +
+      safeAreaProbe.offsetHeight
     : 0;
   const active = document.activeElement;
   const editing = kb > 0 && !!active && active.matches('input, textarea, select, [contenteditable]');
