@@ -270,6 +270,7 @@ const el = {
   overlayFrame: document.getElementById('overlayFrame'),
   railFrame: document.getElementById('railFrame'),
   stageWrapper: document.getElementById('stageWrapper'),
+  zoomResetBtn: document.getElementById('zoomResetBtn'),
   rightPane: document.getElementById('rightPane'),
   appHeader: document.getElementById('appHeader'),
   colorSwatches: document.getElementById('colorSwatches'),
@@ -402,7 +403,8 @@ function syncCanvasSize() {
   updateRailSize();
   const target = state.isDemoMode ? el.demoBgCanvas : el.videoEl;
   if (!target || target.classList.contains('hidden')) return;
-  const rect = target.getBoundingClientRect();
+  // Layout size (ignores the zoom/pan transform)
+  const rect = { width: target.offsetWidth, height: target.offsetHeight };
   if (rect.width > 0 && rect.height > 0) {
     const w = Math.round(rect.width);
     const h = Math.round(rect.height);
@@ -424,6 +426,82 @@ function syncCanvasSize() {
       redrawCanvas();
     }
   }
+  applyView();
+}
+
+// ---- Zoom & pan (pinch / two-finger pan, ctrl+wheel / trackpad pinch) ----
+const ZOOM_MAX = 8;
+const view = { scale: 1, x: 0, y: 0 };
+let pinch = null;
+const touchPointers = new Map();
+
+function zoomTargets() {
+  return [el.videoEl, el.demoBgCanvas, el.drawCanvas];
+}
+
+function clampView() {
+  if (view.scale <= 1.001) {
+    view.scale = 1; view.x = 0; view.y = 0;
+    return;
+  }
+  const w = el.drawCanvas.offsetWidth || el.drawCanvas.width;
+  const h = el.drawCanvas.offsetHeight || el.drawCanvas.height;
+  const maxX = (view.scale - 1) * w / 2;
+  const maxY = (view.scale - 1) * h / 2;
+  view.x = Math.min(maxX, Math.max(-maxX, view.x));
+  view.y = Math.min(maxY, Math.max(-maxY, view.y));
+}
+
+function applyView() {
+  clampView();
+  const zoomed = view.scale !== 1;
+  const t = zoomed ? `translate(${view.x}px, ${view.y}px) scale(${view.scale})` : '';
+  zoomTargets().forEach(node => {
+    // drawCanvas is centered with a -50% translate that must stay outermost
+    node.style.transform = node === el.drawCanvas && zoomed ? `translate(-50%, -50%) ${t}` : t;
+  });
+  el.zoomResetBtn.classList.toggle('hidden', !zoomed);
+  el.zoomResetBtn.textContent = `${view.scale.toFixed(1)}× ⟲`;
+}
+
+function resetView() {
+  view.scale = 1; view.x = 0; view.y = 0;
+  pinch = null;
+  applyView();
+}
+
+// Untransformed center of the media box, in client coords
+// (drawCanvas is absolutely centered in the stage, which is never transformed)
+function viewCenter() {
+  const s = el.stageWrapper;
+  const r = s.getBoundingClientRect();
+  return { x: r.left + s.clientLeft + s.clientWidth / 2, y: r.top + s.clientTop + s.clientHeight / 2 };
+}
+
+// Zoom to newScale keeping the content point under `anchor` (client coords) under `target`
+function zoomAt(newScale, anchor, target = anchor) {
+  const c = viewCenter();
+  const ux = (anchor.x - c.x - view.x) / view.scale;
+  const uy = (anchor.y - c.y - view.y) / view.scale;
+  view.scale = Math.min(ZOOM_MAX, Math.max(1, newScale));
+  view.x = target.x - c.x - view.scale * ux;
+  view.y = target.y - c.y - view.scale * uy;
+  applyView();
+}
+
+function pinchMetrics() {
+  const [a, b] = [...touchPointers.values()];
+  return {
+    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+  };
+}
+
+function cancelCanvasGesture() {
+  state.isDrawing = false;
+  state.currentStroke = null;
+  state.textTapId = null;
+  redrawCanvas();
 }
 
 function updateTimeReadouts() {
@@ -882,9 +960,11 @@ function resetMedia() {
   state.currentTime = 0;
   state.isDrawing = false;
   state.pendingTextPos = null;
+  state.textTapId = null;
   el.textPromptBar.classList.add('hidden');
   el.canvasTextInput.value = '';
   clearStrokes();
+  resetView();
   enableControls(false);
   el.videoEl.classList.add('hidden');
   el.demoBgCanvas.classList.add('hidden');
@@ -1413,10 +1493,68 @@ el.clearBtn.addEventListener('click', clearStrokes);
 function getCanvasPoint(e) {
   const rect = el.drawCanvas.getBoundingClientRect();
   return {
-    x: e.clientX - rect.left,
-    y: e.clientY - rect.top
+    x: (e.clientX - rect.left) * (el.drawCanvas.width / (rect.width || 1)),
+    y: (e.clientY - rect.top) * (el.drawCanvas.height / (rect.height || 1))
   };
 }
+
+// Capture phase so a second finger turns the gesture into pinch/pan before the drawing handlers see it
+el.stageWrapper.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch' || !state.mediaLoaded) return;
+  touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touchPointers.size < 2) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!pinch) {
+    cancelCanvasGesture();
+    const m = pinchMetrics();
+    pinch = { startScale: view.scale, startDist: m.dist, anchor: m.mid, startX: view.x, startY: view.y };
+  }
+}, true);
+
+el.stageWrapper.addEventListener('pointermove', (e) => {
+  if (!touchPointers.has(e.pointerId)) return;
+  touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!pinch || touchPointers.size < 2) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const m = pinchMetrics();
+  // Restore the gesture-start view so the anchor maps to the same content point each frame
+  view.scale = pinch.startScale; view.x = pinch.startX; view.y = pinch.startY;
+  zoomAt(pinch.startScale * m.dist / pinch.startDist, pinch.anchor, m.mid);
+}, true);
+
+function endTouchPointer(e) {
+  if (!touchPointers.delete(e.pointerId)) return;
+  if (pinch) {
+    e.stopPropagation();
+    if (touchPointers.size < 2) {
+      pinch = null;
+      // Re-anchor if two fingers remain, otherwise wait for all fingers to lift
+      if (touchPointers.size >= 2) {
+        const m = pinchMetrics();
+        pinch = { startScale: view.scale, startDist: m.dist, anchor: m.mid, startX: view.x, startY: view.y };
+      }
+    }
+  }
+}
+el.stageWrapper.addEventListener('pointerup', endTouchPointer, true);
+el.stageWrapper.addEventListener('pointercancel', endTouchPointer, true);
+
+el.stageWrapper.addEventListener('wheel', (e) => {
+  if (!state.mediaLoaded) return;
+  if (e.ctrlKey) {
+    e.preventDefault();
+    zoomAt(view.scale * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
+  } else if (view.scale > 1) {
+    e.preventDefault();
+    view.x -= e.deltaX;
+    view.y -= e.deltaY;
+    applyView();
+  }
+}, { passive: false });
+
+el.zoomResetBtn.addEventListener('click', resetView);
 
 // Touch-friendly Pointer Events
 el.drawCanvas.addEventListener('pointerdown', (e) => {
@@ -1429,9 +1567,9 @@ el.drawCanvas.addEventListener('pointerdown', (e) => {
   const pt = getCanvasPoint(e);
 
   if (state.tool === 'text') {
-    state.pendingTextPos = pt;
-    el.textPromptBar.classList.remove('hidden');
-    el.canvasTextInput.focus();
+    // Placed on pointerup, so a pinch that starts with this finger doesn't open the prompt
+    state.textTapId = e.pointerId;
+    state.textTapPos = pt;
     return;
   }
 
@@ -1470,7 +1608,15 @@ el.drawCanvas.addEventListener('pointermove', (e) => {
   redrawCanvas();
 });
 
-function finishStroke() {
+function finishStroke(e) {
+  if (e && e.type === 'pointerup' && state.textTapId === e.pointerId) {
+    state.textTapId = null;
+    state.pendingTextPos = state.textTapPos;
+    el.textPromptBar.classList.remove('hidden');
+    el.canvasTextInput.focus();
+    return;
+  }
+  if (e && state.textTapId === e.pointerId) state.textTapId = null;
   if (!state.isDrawing) return;
   state.isDrawing = false;
   if (state.currentStroke) {

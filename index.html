@@ -156,6 +156,7 @@
     }
 
     #stageWrapper {
+      touch-action: none;
       flex: 1;
       min-height: 0;
       width: 100%;
@@ -167,6 +168,7 @@
       width: auto;
       height: auto;
       object-fit: contain;
+      transform-origin: center;
     }
 
     #rightPane {
@@ -343,6 +345,10 @@
       left: auto;
       right: calc(0.375rem + env(safe-area-inset-right));
     }
+    body.panel-collapsed #zoomResetBtn {
+      top: calc(4.5rem + env(safe-area-inset-top));
+      right: calc(0.375rem + env(safe-area-inset-right));
+    }
 
     /* Landscape Expand: single-column side rails hold the tools so the video gets the full height.
        The stage is shrunk with margins (not padding) so the centered draw canvas stays aligned.
@@ -366,6 +372,10 @@
           calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-right))
           0
           calc(var(--rail) + var(--gut) * 2 + env(safe-area-inset-left));
+      }
+      body.panel-collapsed #zoomResetBtn {
+        top: 0.5rem;
+        right: 0.5rem;
       }
       body.panel-collapsed #timecodeBadge,
       body.panel-collapsed #frameReadout,
@@ -810,6 +820,9 @@
           <span class="text-zinc-500 text-[10px]">•</span>
           <span id="overlayFrame" class="font-mono text-[10px] text-indigo-300">F0</span>
         </div>
+
+        <!-- Zoom level; tap to reset zoom & pan -->
+        <button id="zoomResetBtn" type="button" class="hidden absolute top-2 right-2 z-20 bg-black/75 backdrop-blur-sm border border-white/10 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold text-white" title="Reset zoom">1.0× ⟲</button>
 
         <!-- Jog readout / first-use hint for drag-scrubbing on the step buttons -->
         <div id="jogBadge" class="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 bg-black/80 border border-white/10 rounded-full px-3 py-1 font-mono text-[11px] font-semibold text-white whitespace-nowrap pointer-events-none opacity-0 transition-opacity duration-200"></div>
